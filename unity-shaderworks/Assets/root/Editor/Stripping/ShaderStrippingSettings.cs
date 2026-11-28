@@ -38,7 +38,10 @@ namespace Saesentsessis.Shaders.Stripping
 		[SerializeField] private bool writeReport = true;
 
 		[SerializeField] private List<DeniedValues> denied = new();
+		[SerializeField] private List<CustomSelection> customOverrides = new();
 		[SerializeField] private List<ExcludedCombination> exclusions = new();
+
+		[NonSerialized] private CustomSelection _defaultSelection;
 
 		public int Version => version;
 
@@ -76,85 +79,133 @@ namespace Saesentsessis.Shaders.Stripping
 		/// </summary>
 		public List<ExcludedCombination> Exclusions => exclusions ??= new List<ExcludedCombination>();
 
-		private List<DeniedValues> Denied => denied ??= new List<DeniedValues>();
-
 		/// <summary>
-		/// Custom: whether the value is not kept.
+		/// Custom: the selection of every target and graphics API without an override.
 		/// </summary>
-		public bool IsDenied(ShaderKeywordSchema schema, int groupIndex, int valueIndex)
+		public CustomSelection DefaultSelection
 		{
-			var entry = FindDenied(schema, schema.Groups[groupIndex]);
-			if (entry == null)
-				return false;
-
-			var value = schema.Groups[groupIndex].Values[valueIndex];
-			foreach (var id in entry.ValueIds)
+			get
 			{
-				if (value.Matches(id))
-					return true;
-			}
+				// Wraps the serialized list itself; deserialization replaces the list, so the wrapper follows it.
+				if (_defaultSelection == null || ReferenceEquals(_defaultSelection.Denied, Denied) == false)
+					_defaultSelection = new CustomSelection(string.Empty, string.Empty, Denied);
 
-			return false;
+				return _defaultSelection;
+			}
 		}
 
 		/// <summary>
-		/// Custom: keeps or drops a value.
+		/// Custom: the overrides per build target and per graphics API inside a target, in the order they were added.
+		/// </summary>
+		public IReadOnlyList<CustomSelection> CustomOverrides => CustomOverrideList;
+
+		private List<DeniedValues> Denied => denied ??= new List<DeniedValues>();
+
+		private List<CustomSelection> CustomOverrideList => customOverrides ??= new List<CustomSelection>();
+
+		/// <summary>
+		/// Custom: whether the default selection doesn't keep the value.
+		/// </summary>
+		public bool IsDenied(ShaderKeywordSchema schema, int groupIndex, int valueIndex)
+			=> DefaultSelection.IsDenied(schema, groupIndex, valueIndex);
+
+		/// <summary>
+		/// Custom: keeps or drops a value in the default selection.
 		/// </summary>
 		public void SetDenied(ShaderKeywordSchema schema, int groupIndex, int valueIndex, bool isDenied)
 		{
-			var group = schema.Groups[groupIndex];
-			var value = group.Values[valueIndex];
-			var entry = FindDenied(schema, group);
-
-			if (entry == null)
-			{
-				if (isDenied == false)
-					return;
-
-				entry = new DeniedValues(schema.Id, group.Id);
-				Denied.Add(entry);
-			}
-
-			entry.Canonicalize(schema, group);
-			entry.ValueIds.RemoveAll(value.Matches);
-
 			if (isDenied)
-				entry.ValueIds.Add(value.Id);
+				DefaultSelection.Deny(schema, groupIndex, valueIndex);
+			else
+				DefaultSelection.Keep(schema, groupIndex, valueIndex);
 		}
 
 		/// <summary>
-		/// Custom: the pattern of the ticked values (every value of a group without saved choices).
+		/// Custom: the default selection's pattern (every value of a group without saved choices).
 		/// </summary>
-		public VariantBits GetCustomPattern(ShaderKeywordSchema schema)
+		public VariantBits GetCustomPattern(ShaderKeywordSchema schema) => DefaultSelection.GetPattern(schema);
+
+		/// <summary>
+		/// Custom: what a build keeps in <paramref name="context"/>. Each of the context's graphics APIs uses its own
+		/// override, else its target's, else the default selection; a platform shared by several APIs keeps the union of
+		/// theirs. Without graphics APIs: the target's override, else the default selection.
+		/// </summary>
+		public VariantBits GetCustomPattern(ShaderKeywordSchema schema, StrippingContext context)
 		{
-			var pattern = schema.AllValues;
-			for (var g = 0; g < schema.Groups.Count; g++)
-			{
-				var group = schema.Groups[g];
-				var kept = group.AllValues;
-				for (var v = 0; v < group.Count; v++)
-				{
-					if (IsDenied(schema, g, v))
-						kept &= ~(1UL << v);
-				}
+			if (context == null)
+				return GetCustomPattern(schema);
 
-				pattern = schema.WithValues(pattern, group, kept);
-			}
+			var apis = context.GraphicsApis;
+			if (apis.Count == 0)
+				return SelectionFor(context.TargetName).GetPattern(schema);
 
-			return pattern;
+			var union = default(VariantBits);
+			foreach (var api in apis)
+				union |= SelectionFor(context.TargetName, api.ToString()).GetPattern(schema);
+
+			return union;
 		}
 
 		/// <summary>
-		/// Custom: ticks exactly the values of <paramref name="pattern"/> (the union of what Automatic keeps), per group.
+		/// Custom: ticks exactly the values of <paramref name="pattern"/> in the default selection, per group.
 		/// </summary>
-		public void SetCustomPattern(ShaderKeywordSchema schema, in VariantBits pattern)
+		public void SetCustomPattern(ShaderKeywordSchema schema, in VariantBits pattern) => DefaultSelection.SetPattern(schema, pattern);
+
+		/// <summary>
+		/// Custom: the selection that applies to <paramref name="targetName"/> (and <paramref name="graphicsApi"/>, a
+		/// <c>GraphicsDeviceType</c> name): the API's override, else the target's, else the default.
+		/// </summary>
+		public CustomSelection SelectionFor(string targetName, string graphicsApi = null)
 		{
-			for (var g = 0; g < schema.Groups.Count; g++)
+			if (string.IsNullOrEmpty(targetName))
+				return DefaultSelection;
+
+			if (string.IsNullOrEmpty(graphicsApi) == false && FindOverride(targetName, graphicsApi) is { } apiOverride)
+				return apiOverride;
+
+			return FindOverride(targetName) ?? DefaultSelection;
+		}
+
+		/// <summary>
+		/// Custom: the override of exactly this target (and API), or null.
+		/// </summary>
+		public CustomSelection FindOverride(string targetName, string graphicsApi = null)
+		{
+			foreach (var selection in CustomOverrideList)
 			{
-				var values = schema.GetValues(pattern, g);
-				for (var v = 0; v < schema.Groups[g].Count; v++)
-					SetDenied(schema, g, v, (values & (1UL << v)) == 0UL);
+				if (selection != null && selection.Is(targetName, graphicsApi))
+					return selection;
 			}
+
+			return null;
+		}
+
+		/// <summary>
+		/// Custom: the override of this target (and API), created as a copy of the selection it replaces if missing.
+		/// </summary>
+		public CustomSelection AddOverride(string targetName, string graphicsApi = null)
+		{
+			if (string.IsNullOrEmpty(targetName))
+				throw new ArgumentException("An override needs a build target name.", nameof(targetName));
+
+			if (FindOverride(targetName, graphicsApi) is { } existing)
+				return existing;
+
+			var replaced = SelectionFor(targetName, string.IsNullOrEmpty(graphicsApi) ? null : graphicsApi);
+			var selection = new CustomSelection(targetName, graphicsApi);
+			selection.CopyFrom(replaced);
+			CustomOverrideList.Add(selection);
+			return selection;
+		}
+
+		/// <summary>
+		/// Custom: removes the override of exactly this target (and API); its target's (or the default) selection applies
+		/// again. A target's API overrides stay.
+		/// </summary>
+		public bool RemoveOverride(string targetName, string graphicsApi = null)
+		{
+			var selection = FindOverride(targetName, graphicsApi);
+			return selection != null && CustomOverrideList.Remove(selection);
 		}
 
 		/// <summary>
@@ -165,17 +216,6 @@ namespace Saesentsessis.Shaders.Stripping
 			var exclusion = new ExcludedCombination(schema.Id);
 			Exclusions.Add(exclusion);
 			return exclusion;
-		}
-
-		private DeniedValues FindDenied(ShaderKeywordSchema schema, KeywordGroup group)
-		{
-			foreach (var entry in Denied)
-			{
-				if (entry != null && schema.Matches(entry.SchemaId) && group.Matches(entry.GroupId))
-					return entry;
-			}
-
-			return null;
 		}
 	}
 }

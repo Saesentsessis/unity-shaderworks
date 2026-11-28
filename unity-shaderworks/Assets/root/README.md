@@ -16,13 +16,22 @@ Strips a package's shader variants in player builds, driven by keyword schemas t
 framework for package authors: a package implements `IShaderStrippingSource` (its shaders' keyword schemas, its
 settings, and what its features use), and the stripper only ever touches the shaders of those schemas.
 
+- **Per platform**: rules are made once per shader compiler platform of the build (Vulkan, OpenGL ES 3, Direct3D,
+  Metal…), so a source can keep different variants per graphics API (`StrippingContext.CompilerPlatform`,
+  `StrippingContext.GraphicsApis`).
 - **Automatic** mode keeps the variants the build's features use (the source reports one keep pattern per feature),
-  plus every variant listed in shader variant collections. A source that reports nothing keeps everything.
-- **Custom** mode keeps the ticked values of every keyword group.
-- **Excluded combinations** apply in both modes: every variant with all of an entry's picked values is stripped.
-- **Preview**: how many variants a build for the active target keeps, without building (a Burst job counts them).
+  plus every variant listed in shader variant collections. A source that reports nothing keeps everything; a source
+  that names its features but reports no pattern for a platform strips everything there (they draw nothing on it).
+- **Custom** mode keeps the ticked values of every keyword group: a default selection, plus optional overrides per
+  build target and per graphics API inside a target, like Unity's per-platform settings. The most specific one applies;
+  a compiler platform shared by two overridden APIs (Direct3D 11 and 12 before Unity 6000.7) keeps both selections'
+  values.
+- **Excluded combinations** apply in both modes and on every platform: every variant with all of an entry's picked
+  values is stripped.
+- **Preview**: how many variants a build for the active target keeps, per graphics API, without building (a Burst job
+  counts them).
 - **Logs and reports**: one summary line per shader per build, and a JSON report per source in
-  `Logs/ShaderStripping/<source id>.json`.
+  `Logs/ShaderStripping/<source id>.json`, with each platform's rules.
 - Settings (`ShaderStrippingSettings`) are serializable and drawn by `ShaderStrippingSettingsGui`, so a package can
   put them on its own Project Settings page.
 

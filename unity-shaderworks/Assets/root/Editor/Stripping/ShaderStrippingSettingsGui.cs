@@ -1,21 +1,26 @@
 using System;
 using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.Rendering;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Saesentsessis.Shaders.Stripping
 {
 	/// <summary>
 	/// Draws one package's <see cref="ShaderStrippingSettings"/> (IMGUI), for its Project Settings page: the mode, the
-	/// Automatic options, Custom's values per keyword group, the excluded combinations, and a preview of what a build for
-	/// the active target would keep. Keep one instance per page (it holds foldouts and the cached preview).
+	/// Automatic options, Custom's values per keyword group (a default selection and overrides per build target and
+	/// graphics API, as tabs), the excluded combinations, and a preview of what a build for the active target would keep,
+	/// per graphics API. Keep one instance per page (it holds foldouts, tabs and the cached preview).
 	/// </summary>
 	public sealed class ShaderStrippingSettingsGui
 	{
 		private const string AnyValue = "Any";
 		private const float ButtonWidth = 24f;
 		private const string NoEffectNote = "Strips nothing until a value is picked for at least one group.";
+		private const string DefaultTab = "Default";
+		private const string AllApisTab = "All Graphics APIs";
 
 		private static readonly GUIContent HeaderLabel = new("Shader Variant Stripping",
 			"Which variants of this package's shaders player builds compile. Only affects builds: the Editor always has every variant.");
@@ -28,7 +33,9 @@ namespace Saesentsessis.Shaders.Stripping
 		private static readonly GUIContent ExclusionsLabel = new("Excluded Combinations",
 			"Stripped in every mode: each entry picks a value for some keyword groups (Any for the others), and every variant with all of them is stripped. An entry only applies to passes that have every group it picks.");
 		private static readonly GUIContent ImportLabel = new("Import from Automatic",
-			"Tick exactly the values Automatic would keep for the active build target.");
+			"Tick exactly the values Automatic would keep for the shown selection: the active build target for Default, else the shown target (and graphics API).");
+		private static readonly GUIContent SelectionTabsLabel = new("Applies To",
+			"Default applies to every build target and graphics API without an override. A target's override replaces it for that target; a graphics API's override replaces the target's for that API. A compiler platform shared by two overridden APIs (Direct3D 11 and 12 before Unity 6000.7) keeps both selections' values.");
 		private static readonly GUIContent LogSummaryLabel = new("Log Summary", "Log one line per shader at the end of each build.");
 		private static readonly GUIContent WriteReportLabel = new("Write Report", "Write a JSON report of each build's stripping to Logs/ShaderStripping/.");
 		private static readonly GUIContent RefreshLabel = new("Refresh", "Recompute the preview (render pipeline assets and features may have changed).");
@@ -65,6 +72,42 @@ namespace Saesentsessis.Shaders.Stripping
 			}
 		}
 
+		/// <summary>
+		/// Installed build targets by target name (<see cref="GraphicsApiPlatforms.TargetNameOf"/>), in enum order.
+		/// </summary>
+		private static Dictionary<string, List<BuildTarget>> InstalledTargets()
+		{
+			var targets = new Dictionary<string, List<BuildTarget>>(StringComparer.Ordinal);
+			foreach (var field in typeof(BuildTarget).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+			{
+				if (field.IsDefined(typeof(ObsoleteAttribute), false))
+					continue;
+
+				var target = (BuildTarget)field.GetValue(null);
+				var group = BuildPipeline.GetBuildTargetGroup(target);
+				if (group == BuildTargetGroup.Unknown || BuildPipeline.IsBuildTargetSupported(group, target) == false)
+					continue;
+
+				string name;
+				try
+				{
+					name = GraphicsApiPlatforms.TargetNameOf(target);
+				}
+				catch (ArgumentException)
+				{
+					continue;
+				}
+
+				if (targets.TryGetValue(name, out var list) == false)
+					targets.Add(name, list = new List<BuildTarget>());
+
+				if (list.Contains(target) == false)
+					list.Add(target);
+			}
+
+			return targets;
+		}
+
 		private static ShaderKeywordSchema FindSchema(IShaderStrippingSource source, string schemaId)
 		{
 			if (schemaId == null)
@@ -81,6 +124,16 @@ namespace Saesentsessis.Shaders.Stripping
 
 		private readonly Dictionary<string, bool> _foldouts = new();
 		private readonly List<StrippingPreview> _previews = new();
+		private readonly List<string> _targetNames = new();
+		private readonly List<string> _apiNames = new();
+		private Dictionary<string, List<BuildTarget>> _installedTargets;
+
+		/// <summary>
+		/// The shown Custom selection: a target name ("" = Default) and a graphics API name ("" = the whole target).
+		/// </summary>
+		private string _targetTab = string.Empty;
+
+		private string _apiTab = string.Empty;
 
 		/// <summary>
 		/// Scratch list for <see cref="ExcludedCombination.TryGetPattern"/>, reused every draw.
@@ -187,50 +240,183 @@ namespace Saesentsessis.Shaders.Stripping
 
 		private bool DrawCustom(Object owner, ShaderStrippingSettings settings, IShaderStrippingSource source)
 		{
-			var changed = false;
-			foreach (var schema in source.Schemas)
+			var changed = DrawSelectionTabs(owner, settings);
+			var selection = settings.SelectionFor(_targetTab, _apiTab);
+			var editable = _targetTab.Length == 0 || selection.Is(_targetTab, _apiTab);
+
+			if (editable == false)
 			{
-				if (Foldout(schema.Id, schema.DisplayName) == false)
-					continue;
+				var inherited = selection.IsDefault ? DefaultTab : selection.Target;
+				EditorGUILayout.HelpBox($"Uses the {inherited} selection (shown below). Turn the override on to change it here.",
+					MessageType.None);
+			}
 
-				using (new EditorGUI.IndentLevelScope())
+			using (new EditorGUI.DisabledScope(editable == false))
+			{
+				foreach (var schema in source.Schemas)
 				{
-					for (var g = 0; g < schema.Groups.Count; g++)
-					{
-						var group = schema.Groups[g];
-						EditorGUILayout.LabelField(group.DisplayName);
-						using (new EditorGUI.IndentLevelScope())
-						{
-							for (var v = 0; v < group.Count; v++)
-							{
-								EditorGUI.BeginChangeCheck();
-								var keep = EditorGUILayout.ToggleLeft(group.Values[v].DisplayName, settings.IsDenied(schema, g, v) == false);
-								if (EditorGUI.EndChangeCheck())
-								{
-									Record(owner, "Change Kept Keyword Values");
-									settings.SetDenied(schema, g, v, keep == false);
-									changed = true;
-								}
-							}
-						}
-					}
+					if (Foldout(schema.Id, schema.DisplayName) == false)
+						continue;
 
-					using (new EditorGUILayout.HorizontalScope())
+					using (new EditorGUI.IndentLevelScope())
 					{
-						GUILayout.Space(EditorGUI.indentLevel * 15f);
-						if (GUILayout.Button(ImportLabel, GUILayout.ExpandWidth(false)))
+						changed |= DrawSelectionValues(owner, selection, schema);
+
+						using (new EditorGUILayout.HorizontalScope())
 						{
-							var automatic = StrippingPreview.Create(source, settings, StrippingMode.Automatic, schema,
-								EditorUserBuildSettings.activeBuildTarget);
-							Record(owner, "Import Stripping from Automatic");
-							settings.SetCustomPattern(schema, automatic.KeptValues);
-							changed = true;
+							GUILayout.Space(EditorGUI.indentLevel * 15f);
+							if (GUILayout.Button(ImportLabel, GUILayout.ExpandWidth(false)))
+							{
+								var automatic = StrippingPreview.Create(source, settings, StrippingMode.Automatic, schema, ImportContext(settings));
+								Record(owner, "Import Stripping from Automatic");
+								selection.SetPattern(schema, automatic.KeptValues);
+								changed = true;
+							}
 						}
 					}
 				}
 			}
 
 			return changed;
+		}
+
+		/// <summary>
+		/// The tab rows (Default and every installed or overridden target; then the shown target's graphics APIs) and the
+		/// override toggles.
+		/// </summary>
+		private bool DrawSelectionTabs(Object owner, ShaderStrippingSettings settings)
+		{
+			var changed = false;
+			_installedTargets ??= InstalledTargets();
+
+			_targetNames.Clear();
+			_targetNames.Add(DefaultTab);
+			_targetNames.AddRange(_installedTargets.Keys);
+			foreach (var selection in settings.CustomOverrides)
+			{
+				if (selection != null && _targetNames.Contains(selection.Target) == false)
+					_targetNames.Add(selection.Target);
+			}
+
+			EditorGUILayout.LabelField(SelectionTabsLabel);
+			var targetIndex = Math.Max(0, _targetTab.Length == 0 ? 0 : _targetNames.IndexOf(_targetTab));
+			targetIndex = Toolbar(targetIndex, _targetNames);
+			var target = targetIndex == 0 ? string.Empty : _targetNames[targetIndex];
+			if (target != _targetTab)
+			{
+				_targetTab = target;
+				_apiTab = string.Empty;
+			}
+
+			if (_targetTab.Length == 0)
+				return false;
+
+			changed |= DrawOverrideToggle(owner, settings, _targetTab, string.Empty, $"Override for {_targetTab}");
+
+			_apiNames.Clear();
+			_apiNames.Add(AllApisTab);
+			if (_installedTargets.TryGetValue(_targetTab, out var buildTargets))
+			{
+				foreach (var buildTarget in buildTargets)
+				{
+					foreach (var api in PlayerSettings.GetGraphicsAPIs(buildTarget))
+					{
+						if (_apiNames.Contains(api.ToString()) == false)
+							_apiNames.Add(api.ToString());
+					}
+				}
+			}
+
+			foreach (var selection in settings.CustomOverrides)
+			{
+				if (selection != null && selection.Target == _targetTab && selection.GraphicsApi.Length > 0
+				    && _apiNames.Contains(selection.GraphicsApi) == false)
+					_apiNames.Add(selection.GraphicsApi);
+			}
+
+			var apiIndex = Math.Max(0, _apiTab.Length == 0 ? 0 : _apiNames.IndexOf(_apiTab));
+			apiIndex = Toolbar(apiIndex, _apiNames);
+			_apiTab = apiIndex == 0 ? string.Empty : _apiNames[apiIndex];
+
+			if (_apiTab.Length > 0)
+				changed |= DrawOverrideToggle(owner, settings, _targetTab, _apiTab, $"Override for {_targetTab} > {_apiTab}");
+
+			return changed;
+		}
+
+		private bool DrawOverrideToggle(Object owner, ShaderStrippingSettings settings, string target, string api, string label)
+		{
+			var overridden = settings.FindOverride(target, api) != null;
+			EditorGUI.BeginChangeCheck();
+			var newOverridden = EditorGUILayout.ToggleLeft(label, overridden);
+			if (EditorGUI.EndChangeCheck() == false || newOverridden == overridden)
+				return false;
+
+			Record(owner, newOverridden ? "Add Stripping Override" : "Remove Stripping Override");
+			if (newOverridden)
+				settings.AddOverride(target, api);
+			else
+				settings.RemoveOverride(target, api);
+
+			return true;
+		}
+
+		private static bool DrawSelectionValues(Object owner, CustomSelection selection, ShaderKeywordSchema schema)
+		{
+			var changed = false;
+			for (var g = 0; g < schema.Groups.Count; g++)
+			{
+				var group = schema.Groups[g];
+				EditorGUILayout.LabelField(group.DisplayName);
+				using (new EditorGUI.IndentLevelScope())
+				{
+					for (var v = 0; v < group.Count; v++)
+					{
+						EditorGUI.BeginChangeCheck();
+						var keep = EditorGUILayout.ToggleLeft(group.Values[v].DisplayName, selection.IsDenied(schema, g, v) == false);
+						if (EditorGUI.EndChangeCheck() == false)
+							continue;
+
+						Record(owner, "Change Kept Keyword Values");
+						if (keep)
+							selection.Keep(schema, g, v);
+						else
+							selection.Deny(schema, g, v);
+
+						changed = true;
+					}
+				}
+			}
+
+			return changed;
+		}
+
+		/// <summary>
+		/// What "Import from Automatic" asks for: the active build target for Default; else the shown target (its first
+		/// installed build target) and, for an API tab, that API's compiler platform.
+		/// </summary>
+		private StrippingContext ImportContext(ShaderStrippingSettings settings)
+		{
+			var active = EditorUserBuildSettings.activeBuildTarget;
+			if (_targetTab.Length == 0 || _installedTargets == null || _installedTargets.TryGetValue(_targetTab, out var buildTargets) == false)
+				return StrippingPreview.CreateContext(settings, active);
+
+			var target = buildTargets.Contains(active) ? active : buildTargets[0];
+			var context = StrippingPreview.CreateContext(settings, target);
+			if (_apiTab.Length == 0 || Enum.TryParse(_apiTab, out GraphicsDeviceType api) == false
+			                        || GraphicsApiPlatforms.TryGetCompilerPlatform(api, out var platform) == false)
+				return context;
+
+			return context.ForPlatform(platform, new[] { api });
+		}
+
+		private static int Toolbar(int selected, List<string> names)
+		{
+			using (new EditorGUILayout.HorizontalScope())
+			{
+				GUILayout.Space(EditorGUI.indentLevel * 15f);
+				return GUILayout.Toolbar(selected, names.ToArray(), EditorStyles.miniButton);
+			}
 		}
 
 		private bool DrawExclusions(Object owner, ShaderStrippingSettings settings, IShaderStrippingSource source)
@@ -333,12 +519,27 @@ namespace Saesentsessis.Shaders.Stripping
 					_previewStale = true;
 			}
 
-			// Recomputed on Layout only, so Layout and Repaint draw the same controls.
+			// Recomputed on Layout only, so Layout and Repaint draw the same controls. One preview per compiler platform of
+			// the target's graphics APIs, as builds do.
 			if (_previewStale && Event.current.type == EventType.Layout)
 			{
 				_previews.Clear();
+				var context = StrippingPreview.CreateContext(settings, target);
+				var platforms = new List<ShaderCompilerPlatform>();
+				foreach (var api in PlayerSettings.GetGraphicsAPIs(target))
+				{
+					if (GraphicsApiPlatforms.TryGetCompilerPlatform(api, out var platform) && platforms.Contains(platform) == false)
+						platforms.Add(platform);
+				}
+
 				foreach (var schema in source.Schemas)
-					_previews.Add(StrippingPreview.Create(source, settings, settings.Mode, schema, target));
+				{
+					if (platforms.Count == 0)
+						_previews.Add(StrippingPreview.Create(source, settings, settings.Mode, schema, context));
+
+					foreach (var platform in platforms)
+						_previews.Add(StrippingPreview.Create(source, settings, settings.Mode, schema, context.ForPlatform(platform)));
+				}
 
 				_previewStale = false;
 			}
@@ -348,20 +549,30 @@ namespace Saesentsessis.Shaders.Stripping
 				foreach (var preview in _previews)
 				{
 					var type = MessageType.Info;
+					var apis = preview.Context.GraphicsApis;
+					var title = apis.Count > 0
+						? $"{preview.Schema.DisplayName} ({string.Join(", ", apis)})"
+						: preview.Schema.DisplayName;
 					string text;
 					if (preview.Error != null)
 					{
-						text = $"{preview.Schema.DisplayName}: {preview.Error}.";
+						text = $"{title}: {preview.Error}.";
 						type = MessageType.Warning;
 					}
 					else if (preview.KeepEverythingReason != null)
 					{
-						text = $"{preview.Schema.DisplayName}: keeps all {preview.Counts.Variants} variants ({preview.KeepEverythingReason}).";
+						text = $"{title}: keeps all {preview.Counts.Variants} variants ({preview.KeepEverythingReason}).";
 						type = MessageType.Warning;
+					}
+					else if (preview.StripsEverything)
+					{
+						text = $"{title}: strips all {preview.Counts.Variants} variants: nothing draws with it here.";
+						if (preview.SourceNames.Count > 0)
+							text += "\nUsed by: " + string.Join(", ", preview.SourceNames);
 					}
 					else
 					{
-						text = $"{preview.Schema.DisplayName}: keeps {preview.Counts.Kept} of {preview.Counts.Variants} variants (per stage and graphics API).";
+						text = $"{title}: keeps {preview.Counts.Kept} of {preview.Counts.Variants} variants (per stage).";
 						if (preview.SourceNames.Count > 0)
 							text += "\nFor: " + string.Join(", ", preview.SourceNames);
 

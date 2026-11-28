@@ -7,15 +7,16 @@ using UnityEngine.Rendering;
 namespace Saesentsessis.Shaders.Stripping
 {
 	/// <summary>
-	/// One schema's shader during a build: its rules (created with the shader's first snippet), the layout of each pass
-	/// and stage, and what was kept.
+	/// One schema's shader during a build: its rules per shader compiler platform (created with the platform's first
+	/// variant), the layout of each pass, stage and platform, and what was kept.
 	/// </summary>
 	internal sealed class ShaderState
 	{
 		private readonly StrippingContext _context;
-		private readonly Dictionary<(uint subshader, uint pass, ShaderType stage), Layout> _layouts = new();
-		private readonly SortedDictionary<(string pass, string stage, string platform), VariantCounts> _snippets = new();
-		private StrippingRules _rules;
+		private readonly Dictionary<PassLayoutKey, Layout> _layouts = new();
+		private readonly SortedDictionary<SnippetKey, VariantCounts> _snippets = new();
+		private readonly Dictionary<ShaderCompilerPlatform, StrippingRules> _rules = new();
+		private readonly Dictionary<ShaderCompilerPlatform, StrippingContext> _contexts = new();
 
 		public ShaderState(IShaderStrippingSource source, ShaderStrippingSettings settings, ShaderKeywordSchema schema,
 			StrippingContext context)
@@ -42,60 +43,57 @@ namespace Saesentsessis.Shaders.Stripping
 		/// </summary>
 		public void Process(Shader shader, ShaderSnippetData snippet, IList<ShaderCompilerData> data, StrippingSession session)
 		{
-			if (_rules == null)
-			{
-				_rules = StrippingRules.Create(Source, Settings, Settings.Mode, Schema, _context, shader);
-				if (_rules.KeepsEverything)
-					session.Warn($"{Source.DisplayName}: kept every variant of {Schema.ShaderName}: {_rules.KeepEverythingReason}.");
-			}
-
 			var count = data.Count;
 			if (count == 0)
 				return;
 
-			if (_rules.KeepsEverything)
-			{
-				Record(snippet, data[0].shaderCompilerPlatform, count, count, 0);
-				return;
-			}
-
-			var layout = GetLayout(shader, snippet);
 			var write = 0;
-			var unrecognized = 0;
+			var stripsEverything = true;
 
-			// Snippets normally hold one platform; counts are recorded whenever it changes.
-			var platform = data[0].shaderCompilerPlatform;
-			int runStart = 0, runWriteStart = 0, runUnrecognized = 0;
-
-			for (var i = 0; i < count; i++)
+			// Snippets normally hold one platform; rules, layout and counts change with it.
+			var runStart = 0;
+			while (runStart < count)
 			{
-				var variant = data[i];
-				if (variant.shaderCompilerPlatform != platform)
-				{
-					Record(snippet, platform, i - runStart, write - runWriteStart, runUnrecognized);
-					platform = variant.shaderCompilerPlatform;
-					runStart = i;
-					runWriteStart = write;
-					runUnrecognized = 0;
-				}
+				var platform = data[runStart].shaderCompilerPlatform;
+				var runEnd = runStart + 1;
+				while (runEnd < count && data[runEnd].shaderCompilerPlatform == platform)
+					runEnd++;
 
-				bool keep;
-				if (layout.Pass.TryDecode(new KeywordSetQuery(variant.shaderKeywordSet, layout.Slots), out var bits))
+				var rules = GetRules(shader, platform, session);
+				stripsEverything &= rules.StripsEverything;
+				var runWriteStart = write;
+				var unrecognized = 0;
+
+				if (rules.KeepsEverything)
 				{
-					keep = VariantMatching.IsKept(bits, _rules.Keep, layout.Pass.Exclusions);
+					for (var i = runStart; i < runEnd; i++)
+						data[write++] = data[i];
 				}
 				else
 				{
-					keep = true;
-					unrecognized++;
-					runUnrecognized++;
+					var layout = GetLayout(shader, snippet, platform, rules);
+					for (var i = runStart; i < runEnd; i++)
+					{
+						var variant = data[i];
+						bool keep;
+						if (layout.Pass.TryDecode(new KeywordSetQuery(variant.shaderKeywordSet, layout.Slots), out var bits))
+						{
+							keep = VariantMatching.IsKept(bits, rules.Keep, layout.Pass.Exclusions);
+						}
+						else
+						{
+							keep = true;
+							unrecognized++;
+						}
+
+						if (keep)
+							data[write++] = variant;
+					}
 				}
 
-				if (keep)
-					data[write++] = variant;
+				Record(snippet, platform, runEnd - runStart, write - runWriteStart, unrecognized);
+				runStart = runEnd;
 			}
-
-			Record(snippet, platform, count - runStart, write - runWriteStart, runUnrecognized);
 
 			if (data is List<ShaderCompilerData> list)
 			{
@@ -107,7 +105,8 @@ namespace Saesentsessis.Shaders.Stripping
 					data.RemoveAt(i);
 			}
 
-			if (write == 0)
+			// Stripping everything on purpose (nothing draws with the shader on these platforms) isn't a mistake.
+			if (write == 0 && stripsEverything == false)
 				session.Warn($"{Source.DisplayName}: every variant of {Schema.ShaderName}, pass '{snippet.passName}' ({snippet.shaderType}), was stripped. Check the Custom selection and the excluded combinations.");
 		}
 
@@ -116,23 +115,46 @@ namespace Saesentsessis.Shaders.Stripping
 			var entry = new ShaderStrippingReport.ShaderEntry
 			{
 				shader = Schema.ShaderName,
-				mode = _rules?.Mode.ToString() ?? Settings.Mode.ToString(),
-				keptEverythingBecause = _rules?.KeepEverythingReason ?? string.Empty,
+				mode = Settings.Mode.ToString(),
 				variants = Counts.Variants,
 				kept = Counts.Kept,
 				unrecognized = Counts.Unrecognized
 			};
 
-			if (_rules != null)
-				entry.keptFor.AddRange(_rules.SourceNames);
+			var platforms = new List<ShaderCompilerPlatform>(_rules.Keys);
+			platforms.Sort((a, b) => string.CompareOrdinal(a.ToString(), b.ToString()));
+			var reasons = new List<string>();
+			foreach (var platform in platforms)
+			{
+				var rules = _rules[platform];
+				foreach (var name in rules.SourceNames)
+				{
+					if (entry.keptFor.Contains(name) == false)
+						entry.keptFor.Add(name);
+				}
+
+				if (rules.KeepsEverything)
+					reasons.Add($"{platform}: {rules.KeepEverythingReason}");
+
+				entry.platforms.Add(new ShaderStrippingReport.PlatformEntry
+				{
+					platform = platform.ToString(),
+					graphicsApis = string.Join(", ", _contexts[platform].GraphicsApis),
+					keptFor = new List<string>(rules.SourceNames),
+					keptEverythingBecause = rules.KeepEverythingReason ?? string.Empty,
+					strippedEverything = rules.StripsEverything
+				});
+			}
+
+			entry.keptEverythingBecause = string.Join("; ", reasons);
 
 			foreach (var pair in _snippets)
 			{
 				entry.snippets.Add(new ShaderStrippingReport.SnippetEntry
 				{
-					pass = pair.Key.pass,
-					stage = pair.Key.stage,
-					platform = pair.Key.platform,
+					pass = pair.Key.Pass,
+					stage = pair.Key.Stage,
+					platform = pair.Key.Platform,
 					variants = pair.Value.Variants,
 					kept = pair.Value.Kept,
 					unrecognized = pair.Value.Unrecognized
@@ -142,20 +164,40 @@ namespace Saesentsessis.Shaders.Stripping
 			return entry;
 		}
 
-		private Layout GetLayout(Shader shader, in ShaderSnippetData snippet)
+		/// <summary>
+		/// The rules of <paramref name="platform"/>, created on its first variant.
+		/// </summary>
+		private StrippingRules GetRules(Shader shader, ShaderCompilerPlatform platform, StrippingSession session)
+		{
+			if (_rules.TryGetValue(platform, out var rules))
+				return rules;
+
+			var context = _context.ForPlatform(platform);
+			rules = StrippingRules.Create(Source, Settings, Settings.Mode, Schema, context, shader);
+			_rules.Add(platform, rules);
+			_contexts.Add(platform, context);
+
+			if (rules.KeepsEverything)
+				session.Warn($"{Source.DisplayName}: kept every variant of {Schema.ShaderName} for {platform}: {rules.KeepEverythingReason}.");
+
+			return rules;
+		}
+
+		private Layout GetLayout(Shader shader, in ShaderSnippetData snippet, ShaderCompilerPlatform platform, StrippingRules rules)
 		{
 			var pass = snippet.pass;
-			var key = (pass.SubshaderIndex, pass.PassIndex, snippet.shaderType);
+			var key = new PassLayoutKey(pass.SubshaderIndex, pass.PassIndex, snippet.shaderType, platform);
 			if (_layouts.TryGetValue(key, out var layout))
 				return layout;
 
-			var keywords = ShaderUtil.GetPassKeywords(shader, pass, snippet.shaderType);
+			// Per platform: pragmas inside #if SHADER_API_MOBILE / SHADER_API_DESKTOP can declare different keywords.
+			var keywords = ShaderUtil.GetPassKeywords(shader, pass, snippet.shaderType, platform);
 			var names = new HashSet<string>(System.StringComparer.Ordinal);
 			foreach (var keyword in keywords)
 				names.Add(keyword.name);
 
 			var passLayout = PassLayout.Create(Schema, names);
-			passLayout.ApplyExclusions(_rules.Exclusions);
+			passLayout.ApplyExclusions(rules.Exclusions);
 
 			var slots = new LocalKeyword[passLayout.SlotKeywords.Count];
 			for (var s = 0; s < slots.Length; s++)
@@ -180,7 +222,7 @@ namespace Saesentsessis.Shaders.Stripping
 			var counts = new VariantCounts(variants, kept, unrecognized);
 			Counts += counts;
 
-			var key = (snippet.passName, snippet.shaderType.ToString(), platform.ToString());
+			var key = new SnippetKey(snippet.passName, snippet.shaderType.ToString(), platform.ToString());
 			_snippets.TryGetValue(key, out var snippetCounts);
 			_snippets[key] = snippetCounts + counts;
 		}

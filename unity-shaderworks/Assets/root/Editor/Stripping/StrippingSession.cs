@@ -99,7 +99,17 @@ namespace Saesentsessis.Shaders.Stripping
 			text.Append(')');
 
 			if (string.IsNullOrEmpty(entry.keptEverythingBecause) == false)
-				text.Append(". Nothing stripped: ").Append(entry.keptEverythingBecause).Append('.');
+				text.Append(". Nothing stripped on ").Append(entry.keptEverythingBecause).Append('.');
+
+			var drawsNothing = new List<string>();
+			foreach (var platform in entry.platforms)
+			{
+				if (platform.strippedEverything)
+					drawsNothing.Add(platform.platform);
+			}
+
+			if (drawsNothing.Count > 0)
+				text.Append(". Nothing draws with it on ").Append(string.Join(", ", drawsNothing)).Append(", so all of its variants there were stripped.");
 
 			if (entry.unrecognized > 0)
 				text.Append(". ").Append(entry.unrecognized).Append(" variants didn't fit the schema and were kept.");
