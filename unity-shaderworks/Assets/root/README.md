@@ -4,8 +4,8 @@
 [![Releases](https://img.shields.io/github/release/Saesentsessis/unity-shaderworks.svg)](https://github.com/Saesentsessis/unity-shaderworks/releases)
 [![License](https://img.shields.io/github/license/Saesentsessis/unity-shaderworks?label=License&labelColor=333A41)](https://github.com/Saesentsessis/unity-shaderworks/blob/main/LICENSE)
 
-Shader and GPU tools for Unity: editor tooling such as shader variant stripping, and runtime helpers for GPU buffers
-and device capabilities. Each tool is its own assembly, so a package takes only what it uses.
+Shader and GPU tools for Unity: editor tooling such as shader variant stripping, and runtime helpers for GPU buffers,
+device capabilities and per-device rules. Each tool is its own assembly, so a package takes only what it uses.
 
 ## Tools
 
@@ -75,6 +75,22 @@ Assembly `Saesentsessis.Rendering.Capabilities`, namespace `Saesentsessis.Render
 
 Guide and examples: [GPU Capabilities](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuCapabilities.md).
 
+### Device filter lists
+
+Assemblies `Saesentsessis.Rendering.Devices` (runtime) and `Saesentsessis.Rendering.Devices.Editor`, namespace
+`Saesentsessis.Rendering.Devices`.
+
+- `DeviceFilterList<TRule, TValue>`: an asset of ordered rules that pick a value per device or deny it, in the spirit
+  of Unity's Vulkan device filter lists. The first rule whose conditions all hold decides; exceptions go above the
+  rule they except.
+- Conditions on the graphics API, the GPU vendor, name and driver version, the device model (case-insensitive
+  wildcard patterns: `Adreno (TM) 6[0-9][0-9]`), the Android API level, shader level and memory. Your own
+  `IDeviceCondition` classes appear in the inspector's Add Condition menu.
+- Deny rules apply in players only, with a per-machine toggle to preview them in the Editor.
+- `CollectReachable`: the values a build's graphics APIs can reach, so variant stripping keeps exactly those.
+
+Guide and examples: [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md).
+
 ## Key Types
 
 | Type | Description | Documentation |
@@ -88,6 +104,10 @@ Guide and examples: [GPU Capabilities](https://github.com/Saesentsessis/unity-sh
 | `DirtyRange` | The changed elements of a buffer as one interval, for a single `SetData`. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-uploading-changed-elements) |
 | `ConstantBufferWindowLayout` | Draws from a constant buffer larger than one binding, in aligned, fully backed windows. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-constant-buffer-windows) |
 | `GpuCapabilities` | What a device can do with per-instance data: instancing, structured buffers in vertex shaders, constant buffer windows. | [GPU Capabilities](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuCapabilities.md) |
+| `DeviceFilterList<TRule, TValue>` | Ordered device rules: the first match gives the device a value or denies it; `CollectReachable` for stripping. | [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md) |
+| `DeviceRule<TValue>` | A rule: a name, Use Value or Deny, and conditions held by `[SerializeReference]`. | [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md#example-rules-from-code-and-tests) |
+| `IDeviceCondition` | One test on a device; built in: `GraphicsApiCondition`, `TextCondition` (wildcards), `NumberCondition`. | [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md#overview) |
+| `DeviceDescription` | A device's graphics API, GPU and model strings and numbers, from `SystemInfo` or built by hand. | [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md#devicedescription) |
 
 ## Requirements
 

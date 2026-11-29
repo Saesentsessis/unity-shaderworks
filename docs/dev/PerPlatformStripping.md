@@ -1,6 +1,9 @@
 # Per-platform variant stripping and device filter lists
 
-Status: **design agreed** (research and decisions 2026-11-28), nothing implemented. Fuluma
+Status: **design agreed** (research and decisions 2026-11-28). Done: step 1 (ShaderWorks 0.2.0, 2026-11-29), step 2
+(Fuluma `d6adcd0`: capability table, reachable sets, the Custom-mode build check), and the core of section 5
+(`Saesentsessis.Rendering.Devices`, 2026-11-30, branch `dev/device_filter_list`; guide `Documentation~/DeviceFilterLists.md`).
+Left: Fuluma's list, its runtime deny and stripping through the list (step 3). Fuluma
 (`Saesentsessis/Fuluma`) is the first source and drives the requirements. Context in Fuluma's repository:
 `docs/dev/GpuBufferTypes.md` (GPU buffer types, the ShaderWorks bullet), `docs/dev/VariantStripping.md` (today's
 stripping), `docs/dev/Backlog.md` ("Per-GPU targeting asset"). In this repository: `docs/dev/Backlog.md` (the runtime

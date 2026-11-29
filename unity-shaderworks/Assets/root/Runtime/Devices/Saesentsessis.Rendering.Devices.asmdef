@@ -1,0 +1,14 @@
+{
+    "name": "Saesentsessis.Rendering.Devices",
+    "rootNamespace": "Saesentsessis.Rendering.Devices",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Device filter lists** (new runtime assembly `Saesentsessis.Rendering.Devices`, inspector in
+  `Saesentsessis.Rendering.Devices.Editor`): `DeviceFilterList<TRule, TValue>`, an asset of ordered rules that give a
+  device a value or deny it (first match wins), with `Match`, a cached `MatchCurrent` and, for variant stripping,
+  `CollectReachable` (the values a set of graphics APIs can reach). Rules (`DeviceRule<TValue>`, `IDeviceRule<TValue>`)
+  hold their conditions by `[SerializeReference]`: `GraphicsApiCondition`, `TextCondition` (case-insensitive wildcard
+  patterns: `*`, `?`, `[0-9]`, `|`, `\` escapes) and `NumberCondition` (Android API level, shader level, graphics and
+  system memory), plus any `IDeviceCondition` class of your own. `DeviceDescription` (from `SystemInfo`, or built by
+  hand). Deny rules apply in players only; Apply Deny In Editor previews them per machine.
+- Documentation: Device Filter Lists guide and reference.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

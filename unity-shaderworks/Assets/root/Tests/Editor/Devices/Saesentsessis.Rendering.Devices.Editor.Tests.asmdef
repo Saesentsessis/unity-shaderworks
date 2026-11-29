@@ -1,0 +1,25 @@
+{
+    "name": "Saesentsessis.Rendering.Devices.Editor.Tests",
+    "rootNamespace": "Saesentsessis.Rendering.Devices.Tests",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Saesentsessis.Rendering.Devices",
+        "Saesentsessis.Rendering.Devices.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
