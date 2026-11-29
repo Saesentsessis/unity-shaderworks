@@ -5,8 +5,10 @@ using UnityEngine;
 namespace Saesentsessis.Shaders.Stripping
 {
 	/// <summary>
-	/// What one source's settings keep and exclude for one schema, for one build (or one settings preview). Fails open: if
-	/// anything can't be read or trusted, it keeps every variant and says why.
+	/// What one source's settings keep and exclude for one schema, for one build and shader compiler platform (or one
+	/// settings preview). Fails open: if anything can't be read or trusted, it keeps every variant and says why. The one
+	/// way to strip everything is a source that names what uses the shader but adds no pattern for it: those users draw
+	/// nothing on this platform (<see cref="StripsEverything"/>).
 	/// </summary>
 	internal sealed class StrippingRules
 	{
@@ -25,7 +27,7 @@ namespace Saesentsessis.Shaders.Stripping
 			var keep = new List<VariantBits>();
 			if (mode == StrippingMode.Custom)
 			{
-				keep.Add(settings.GetCustomPattern(schema));
+				keep.Add(settings.GetCustomPattern(schema, context));
 			}
 			else
 			{
@@ -42,7 +44,7 @@ namespace Saesentsessis.Shaders.Stripping
 				if (shader != null && TryAddCollections(settings, schema, shader, keep, names, out var error) == false)
 					return KeepEverything(schema, mode, names, error);
 
-				if (keep.Count == 0)
+				if (keep.Count == 0 && names.Count == 0)
 					return KeepEverything(schema, mode, names, "nothing in the build's render pipeline assets uses it");
 			}
 
@@ -142,6 +144,12 @@ namespace Saesentsessis.Shaders.Stripping
 		public string KeepEverythingReason { get; }
 
 		public bool KeepsEverything => KeepEverythingReason != null;
+
+		/// <summary>
+		/// Whether the source named users of the shader but none of them draws with it here (no keep pattern): every
+		/// variant is stripped on purpose.
+		/// </summary>
+		public bool StripsEverything => KeepsEverything == false && Keep.Length == 0;
 
 		/// <summary>
 		/// The union of the keep patterns: per group, every value some pattern keeps (Custom's "import from Automatic").

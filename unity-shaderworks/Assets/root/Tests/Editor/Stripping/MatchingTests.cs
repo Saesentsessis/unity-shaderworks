@@ -7,6 +7,10 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 	/// Decoding variants per pass and the keep / exclude rules, on a schema shaped like a two-pass shader whose first pass
 	/// has a group the second lacks.
 	/// </summary>
+#if UNITY_6000_5_OR_NEWER
+	// Immutable: test data.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MatchingTests
 	{
 		private static readonly KeywordGroup Fade = new("fade", "Fade", new[] { KeywordValue.None("Off"), KeywordValue.Of("_FADE", "On") });
@@ -23,11 +27,11 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 			return bits;
 		}
 
-		private static ExclusionRule Exclusion(params (KeywordGroup group, int value)[] values)
+		private static ExclusionRule Exclusion(params PickedValue[] values)
 		{
 			var combination = new ExcludedCombination(Schema.Id);
-			foreach (var (group, value) in values)
-				combination.SetValue(Schema, Schema.IndexOf(group), value);
+			foreach (var picked in values)
+				combination.SetValue(Schema, Schema.IndexOf(picked.Group), picked.Value);
 
 			var groups = new List<int>();
 			Assert.IsTrue(combination.TryGetPattern(Schema, out var pattern, groups));
@@ -75,7 +79,7 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 			var keep = new[] { Schema.AllValues };
 
 			// "Fade off + HG": meant for pass 0; pass 1 has no fade group, so its HG variants stay.
-			var rules = new[] { Exclusion((Fade, 0), (Phase, 1)) };
+			var rules = new[] { Exclusion(new PickedValue(Fade, 0), new PickedValue(Phase, 1)) };
 			var pass0 = Pass0;
 			var pass1 = Pass1;
 			pass0.ApplyExclusions(rules);
@@ -86,7 +90,7 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 			Assert.IsTrue(VariantMatching.IsKept(Decode(pass1, "_HG", "_A"), keep, pass1.Exclusions));
 
 			// "HG + B", any fade: applies to both passes.
-			rules = new[] { Exclusion((Phase, 1), (Mode, 1)) };
+			rules = new[] { Exclusion(new PickedValue(Phase, 1), new PickedValue(Mode, 1)) };
 			pass1.ApplyExclusions(rules);
 			Assert.IsFalse(VariantMatching.IsKept(Decode(pass1, "_HG", "_B"), keep, pass1.Exclusions));
 			Assert.IsTrue(VariantMatching.IsKept(Decode(pass1, "_HG", "_A"), keep, pass1.Exclusions));

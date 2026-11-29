@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Mathematics;
 
 namespace Saesentsessis.Shaders.Stripping
 {
@@ -129,13 +130,13 @@ namespace Saesentsessis.Shaders.Stripping
 		/// <summary>
 		/// Per declared group, its first bit (x) and value count (y): the shape of <see cref="CountVariantsJob.Groups"/>.
 		/// </summary>
-		public void GetDeclaredGroups(List<(int offset, int count)> groups)
+		public void GetDeclaredGroups(List<int2> groups)
 		{
 			groups.Clear();
 			for (var g = 0; g < _present.Length; g++)
 			{
 				if (_present[g])
-					groups.Add((_schema.OffsetOf(g), _schema.Groups[g].Count));
+					groups.Add(new int2(_schema.OffsetOf(g), _schema.Groups[g].Count));
 			}
 		}
 	}

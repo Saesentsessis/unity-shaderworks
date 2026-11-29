@@ -30,7 +30,32 @@ namespace Saesentsessis.Shaders.Stripping
 			public long variants;
 			public long kept;
 			public long unrecognized;
+
+			/// <summary>
+			/// The rules of each shader compiler platform the build compiled the shader for, sorted by name.
+			/// </summary>
+			public List<PlatformEntry> platforms = new();
+
 			public List<SnippetEntry> snippets = new();
+		}
+
+		[Serializable]
+		public sealed class PlatformEntry
+		{
+			public string platform;
+
+			/// <summary>
+			/// The build's graphics APIs that compile for the platform, comma-separated.
+			/// </summary>
+			public string graphicsApis;
+
+			public List<string> keptFor = new();
+			public string keptEverythingBecause;
+
+			/// <summary>
+			/// Whether every variant was stripped on purpose: what uses the shader draws nothing on this platform.
+			/// </summary>
+			public bool strippedEverything;
 		}
 
 		[Serializable]

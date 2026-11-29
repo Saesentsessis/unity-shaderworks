@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- **GPU buffers** (new runtime assembly `Saesentsessis.Rendering.Buffers`): `GraphicsBufferWriter` (a locked region
+  filled by a job and unlocked only after it completes), `GraphicsBufferRing` (one buffer written per frame, created
+  from a `GraphicsBufferDescriptor`), `BufferRange`, `DirtyRange` and `ConstantBufferWindowLayout` /
+  `ConstantBufferWindow` (constant buffers drawn from in aligned, fully backed windows).
+- **GPU capabilities** (new runtime assembly `Saesentsessis.Rendering.Capabilities`): `GpuCapabilities` (graphics API,
+  `GpuCapabilityFlags`, vertex-stage structured buffer inputs, constant buffer size and offset alignment; `Current`
+  from `SystemInfo`), `SupportsStructuredBuffers`, `SupportsConstantBufferWindow`, the 16 KB and 64 KB window sizes,
+  and `UrpPrefersConstantBuffers`.
+- **Documentation** (`Documentation~/`): a guide with examples and a reference for each tool (Shader Variant
+  Stripping, GPU Buffers, GPU Capabilities), linked from the README with a Key Types table.
+- **Per-platform stripping:** rules are made once per shader and shader compiler platform of the build, and pass
+  layouts are read per platform. `StrippingContext` gains `CompilerPlatform`, `GraphicsApis` (the build's graphics APIs
+  that compile for it), `TargetName` and `ForPlatform`; sources are asked once per platform through the same
+  `IShaderStrippingSource.CollectAutomaticPatterns`.
+- `GraphicsApiPlatforms`: the compiler platform of each graphics API (Direct3D 11 and 12 share `D3D` until the Editor
+  has `D3D12`; OpenGL ES 3 covers WebGL 2), the build's APIs per platform and the names per-target settings use.
+- **Custom mode per platform:** `CustomSelection`, a default selection (`ShaderStrippingSettings.DefaultSelection`,
+  stored in the 0.1 field) and overrides per build target and per graphics API (`AddOverride`, `FindOverride`,
+  `RemoveOverride`, `SelectionFor`, `GetCustomPattern(schema, context)`). A new override starts as a copy of what it
+  replaces. The settings page shows them as tabs, with an "Override for…" toggle per target and API.
+- **Preview per platform:** the settings page counts each shader compiler platform separately, for the active target or,
+  in Custom mode, the shown tab's target (and graphics API). `StrippingPreview` gains `Context` and `StripsEverything`.
+- **Report per platform:** each shader's report lists every compiler platform with its graphics APIs, users, reason to
+  keep everything and whether it stripped everything, under names that don't change between Editor versions.
+
+### Changed
+
+- A source that names what uses a shader but adds no pattern now strips every variant on that platform (nothing draws
+  with it there) instead of keeping everything; the summary and the report say so, and no "every variant was stripped"
+  warning is logged for it.
+- The report's shader-level `keptEverythingBecause` lists `platform: reason` per platform; the "kept every variant"
+  and "every variant was stripped" warnings are logged per platform.
+- Stripping a snippet decides every variant before changing the list, and an error while stripping keeps the
+  snippet's variants and logs a warning instead of escaping the build callback.
+- The session follows the variants' build target (`ShaderCompilerData.buildTarget`) instead of the active one.
+- "Import from Automatic" fills the shown selection from what Automatic keeps for its target (and graphics API),
+  without counting variants; it is disabled on a tab whose target isn't installed or whose API isn't mapped.
+- OpenGL ES 2 maps to its compiler platform; overrides of APIs the Editor doesn't map apply to the target's platforms
+  without a mapped API.
+- Preview sums saturate instead of wrapping; per-platform previews read every shader stage's keywords.
+- **Faster preview counting:** passes up to 65,536 variants are enumerated incrementally (2–4× faster); larger passes are
+  counted from their patterns (exact, microseconds for a handful of patterns at any variant count), falling back to
+  enumeration when the patterns overlap into too many boxes. A pass that can be counted neither way (over ~67 million
+  variants) is reported as too large to count instead of freezing the settings page.
+
 ## [0.1.1] - 2026-11-24
 
 ### Fixed
@@ -11,7 +60,7 @@
 
 ### Added
 
-- **Shader variant stripping** (`Saesentsessis.Shaders.Stripping.Editor`), first used in Fuluma 0.1.0: keyword schemas
+- **Shader variant stripping** (`Saesentsessis.Shaders.Stripping.Editor`): keyword schemas
   with stable ids and former ids for renames, `IShaderStrippingSource` for packages, Automatic and Custom modes,
   excluded combinations, shader variant collections, a Burst variant count preview, a summary log line per shader and
   a JSON report per source in `Logs/ShaderStripping/`. Unrecognized variants are kept.

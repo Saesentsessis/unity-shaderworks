@@ -16,7 +16,7 @@ namespace Saesentsessis.Shaders.Stripping
 		private readonly KeywordGroup[] _groups;
 		private readonly int[] _offsets;
 		private readonly string[] _formerIds;
-		private readonly Dictionary<string, (int group, int value)> _keywords = new(StringComparer.Ordinal);
+		private readonly Dictionary<string, KeywordIndex> _keywords = new(StringComparer.Ordinal);
 
 		/// <param name="id">Stable identifier, stored in settings. When renaming it, list the old one in
 		/// <paramref name="formerIds"/>.</param>
@@ -61,7 +61,7 @@ namespace Saesentsessis.Shaders.Stripping
 				for (var v = 0; v < group.Count; v++)
 				{
 					var keyword = group.Values[v].Keyword;
-					if (keyword != null && _keywords.TryAdd(keyword, (g, v)) == false)
+					if (keyword != null && _keywords.TryAdd(keyword, new KeywordIndex(g, v)) == false)
 						throw new ArgumentException($"Schema '{id}' has keyword '{keyword}' in two groups.", nameof(groups));
 				}
 			}
@@ -142,7 +142,8 @@ namespace Saesentsessis.Shaders.Stripping
 		{
 			if (keyword != null && _keywords.TryGetValue(keyword, out var found))
 			{
-				(groupIndex, valueIndex) = found;
+				groupIndex = found.Group;
+				valueIndex = found.Value;
 				return true;
 			}
 

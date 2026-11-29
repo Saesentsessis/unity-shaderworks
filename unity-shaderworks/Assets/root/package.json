@@ -11,11 +11,14 @@
         "Shader Variants",
         "Shader Stripping",
         "Build",
-        "Editor"
+        "Editor",
+        "GPU",
+        "Graphics Buffers",
+        "Rendering"
     ],
-    "version": "0.1.1",
+    "version": "0.2.0",
     "unity": "2022.3",
-    "description": "Editor tools for Unity shaders. Shader variant stripping driven by keyword schemas: Automatic and Custom modes, excluded combinations, a variant count preview and build reports.",
+    "description": "Shader and GPU tools for Unity. Shader variant stripping driven by keyword schemas, per graphics API: Automatic and Custom modes with per-target overrides, excluded combinations, a variant count preview and build reports. Runtime helpers for job-filled graphics buffers, buffer rings, constant buffer windows and device capabilities.",
     "dependencies": {
         "com.unity.burst": "1.8.25",
         "com.unity.collections": "2.6.2",

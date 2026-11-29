@@ -1,0 +1,14 @@
+{
+    "name": "Saesentsessis.Rendering.Capabilities",
+    "rootNamespace": "Saesentsessis.Rendering.Capabilities",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -35,13 +35,14 @@ namespace Saesentsessis.Shaders.Stripping
 			var digits = new NativeArray<int>(math.max(Groups.Length, 1), Allocator.Temp);
 			long total = 0, kept = 0;
 
-			// Mixed-radix counter over the groups: one variant per step.
+			// Every group starts at its first value.
+			var variant = default(VariantBits);
+			for (var g = 0; g < Groups.Length; g++)
+				variant.Set(Groups[g].x);
+
+			// Mixed-radix counter over the groups: one variant per step. Only the groups whose digit changes flip their bits.
 			while (true)
 			{
-				var variant = default(VariantBits);
-				for (var g = 0; g < Groups.Length; g++)
-					variant.Set(Groups[g].x + digits[g]);
-
 				total++;
 				if (VariantMatching.IsKept(variant, KeepPatterns, ExcludePatterns))
 					kept++;
@@ -49,10 +50,16 @@ namespace Saesentsessis.Shaders.Stripping
 				var carry = 0;
 				for (; carry < Groups.Length; carry++)
 				{
-					if (++digits[carry] < Groups[carry].y)
+					var group = Groups[carry];
+					variant.Clear(group.x + digits[carry]);
+					if (++digits[carry] < group.y)
+					{
+						variant.Set(group.x + digits[carry]);
 						break;
+					}
 
 					digits[carry] = 0;
+					variant.Set(group.x);
 				}
 
 				if (carry == Groups.Length)

@@ -31,10 +31,16 @@ namespace Saesentsessis.Shaders.Stripping
 
 		/// <summary>
 		/// <see cref="StrippingMode.Automatic"/>: adds one keep pattern per setup that draws with the schema's shader (for
-		/// example one per renderer feature) to <paramref name="patterns"/>. Adding none keeps every variant (a source
-		/// that sees nothing never strips).
+		/// example one per renderer feature) to <paramref name="patterns"/>. Builds call it once per shader compiler
+		/// platform (<see cref="StrippingContext.CompilerPlatform"/>, <see cref="StrippingContext.GraphicsApis"/>), so the
+		/// patterns can differ per graphics API.
 		/// </summary>
-		/// <param name="sourceNames">Names of what produced the patterns (for example renderer features), for logs.</param>
+		/// <remarks>
+		/// Adding neither patterns nor names keeps every variant (a source that sees nothing never strips). Adding names
+		/// without patterns strips every variant on that platform: the named setups use the shader but draw nothing there
+		/// (for example a feature turned off on that graphics API).
+		/// </remarks>
+		/// <param name="sourceNames">Names of what uses the shader (for example renderer features), for logs.</param>
 		void CollectAutomaticPatterns(StrippingContext context, ShaderKeywordSchema schema, List<VariantBits> patterns,
 			List<string> sourceNames);
 	}
