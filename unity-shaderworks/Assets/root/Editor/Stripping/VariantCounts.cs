@@ -5,12 +5,17 @@ namespace Saesentsessis.Shaders.Stripping
 	/// </summary>
 	public struct VariantCounts
 	{
+		/// <summary>
+		/// Sums, saturating at <c>long.MaxValue</c> (counts of huge passes can't wrap negative).
+		/// </summary>
 		public static VariantCounts operator +(VariantCounts a, VariantCounts b) => new()
 		{
-			Variants = a.Variants + b.Variants,
-			Kept = a.Kept + b.Kept,
-			Unrecognized = a.Unrecognized + b.Unrecognized
+			Variants = AddSaturated(a.Variants, b.Variants),
+			Kept = AddSaturated(a.Kept, b.Kept),
+			Unrecognized = AddSaturated(a.Unrecognized, b.Unrecognized)
 		};
+
+		private static long AddSaturated(long a, long b) => b > 0 && a > long.MaxValue - b ? long.MaxValue : a + b;
 
 		public long Variants;
 		public long Kept;

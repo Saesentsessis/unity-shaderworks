@@ -29,7 +29,7 @@ namespace Saesentsessis.Shaders.Stripping
 			if (shader == null || data == null || data.Count == 0)
 				return;
 
-			StrippingSession.Current.Process(shader, snippet, data);
+			StrippingSession.For(data[0].buildTarget).Process(shader, snippet, data);
 		}
 	}
 }

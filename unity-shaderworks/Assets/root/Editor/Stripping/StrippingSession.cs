@@ -11,37 +11,41 @@ using Unity.Scripting.LifecycleManagement;
 
 namespace Saesentsessis.Shaders.Stripping
 {
-#if UNITY_6000_5_OR_NEWER
-	// Build-time state: created by the first shader of a build, ended (and cleared) when the build ends.
-	[NoAutoStaticsCleanup]
-#endif
 	/// <summary>
 	/// The stripping state of one build: the sources, their rules per shader, and what was kept.
 	/// </summary>
 	/// <remarks>
-	/// Created by the first shader the build processes, never carried over: player builds end it from their post-build
-	/// callback; asset bundle builds and failed builds (which call none) end it on the Editor's next update, since a
-	/// build blocks the main thread until it finishes.
+	/// Created by the first shader the build processes, for the variants' build target, never carried over: player builds
+	/// end it from their post-build callback; asset bundle builds and failed builds (which call none) end it on the
+	/// Editor's next update, since a build blocks the main thread until it finishes. A variant of another build target
+	/// (asset bundles built for several) ends it and starts a new one.
 	/// </remarks>
-	internal sealed class StrippingSession
+#if UNITY_6000_5_OR_NEWER
+	// Build-time state: created by the first shader of a build, ended (and cleared) when the build ends.
+	[NoAutoStaticsCleanup]
+#endif
+	internal sealed class StrippingSession : IStrippingLog
 	{
 		private const string LogPrefix = "[Shader Stripping] ";
 		private const string ReportDirectory = "Logs/ShaderStripping";
 
 		private static StrippingSession _current;
 
-		public static StrippingSession Current
+		/// <summary>
+		/// The session of a build for <paramref name="target"/>, started on first use.
+		/// </summary>
+		public static StrippingSession For(BuildTarget target)
 		{
-			get
-			{
-				if (_current == null)
-				{
-					_current = new StrippingSession(EditorUserBuildSettings.activeBuildTarget);
-					EditorApplication.delayCall += End;
-				}
+			if (_current != null && _current._target != target)
+				End();
 
-				return _current;
+			if (_current == null)
+			{
+				_current = new StrippingSession(target);
+				EditorApplication.delayCall += End;
 			}
+
+			return _current;
 		}
 
 		/// <summary>
@@ -87,10 +91,13 @@ namespace Saesentsessis.Shaders.Stripping
 			return sources;
 		}
 
-		private static string FormatSummary(ShaderState state, ShaderStrippingReport.ShaderEntry entry)
+		/// <summary>
+		/// The summary line of one shader: totals, mode and users, then one sentence per remark.
+		/// </summary>
+		internal static string FormatSummary(string displayName, ShaderStrippingReport.ShaderEntry entry)
 		{
 			var text = new StringBuilder(LogPrefix)
-				.Append(state.Source.DisplayName).Append(": kept ").Append(entry.kept).Append(" of ").Append(entry.variants)
+				.Append(displayName).Append(": kept ").Append(entry.kept).Append(" of ").Append(entry.variants)
 				.Append(" variants of ").Append(entry.shader).Append(" (").Append(entry.mode);
 
 			if (entry.keptFor.Count > 0)
@@ -98,8 +105,9 @@ namespace Saesentsessis.Shaders.Stripping
 
 			text.Append(')');
 
+			var remarks = new List<string>();
 			if (string.IsNullOrEmpty(entry.keptEverythingBecause) == false)
-				text.Append(". Nothing stripped on ").Append(entry.keptEverythingBecause).Append('.');
+				remarks.Add("Nothing stripped on " + entry.keptEverythingBecause);
 
 			var drawsNothing = new List<string>();
 			foreach (var platform in entry.platforms)
@@ -109,10 +117,16 @@ namespace Saesentsessis.Shaders.Stripping
 			}
 
 			if (drawsNothing.Count > 0)
-				text.Append(". Nothing draws with it on ").Append(string.Join(", ", drawsNothing)).Append(", so all of its variants there were stripped.");
+				remarks.Add($"Nothing draws with it on {string.Join(", ", drawsNothing)}, so every variant it recognized there was stripped");
 
 			if (entry.unrecognized > 0)
-				text.Append(". ").Append(entry.unrecognized).Append(" variants didn't fit the schema and were kept.");
+				remarks.Add($"{entry.unrecognized} variants didn't fit the schema and were kept");
+
+			foreach (var remark in remarks)
+				text.Append(". ").Append(remark);
+
+			if (remarks.Count > 0)
+				text.Append('.');
 
 			return text.ToString();
 		}
@@ -169,7 +183,16 @@ namespace Saesentsessis.Shaders.Stripping
 			if (state == null)
 				return;
 
-			state.Process(shader, snippet, data, this);
+			try
+			{
+				state.Process(shader, snippet, data, this);
+			}
+			catch (Exception exception)
+			{
+				// Fail open: the state decides every variant before it changes the list, so the list is untouched.
+				Warn($"{state.Source.DisplayName}: couldn't strip {state.Schema.ShaderName}, pass '{snippet.passName}' " +
+				     $"({exception.GetType().Name}: {exception.Message}); its variants are kept.");
+			}
 		}
 
 		public void Warn(string message)
@@ -191,7 +214,7 @@ namespace Saesentsessis.Shaders.Stripping
 
 				var entry = state.CreateReportEntry();
 				if (state.Settings.LogSummary)
-					Debug.Log(FormatSummary(state, entry));
+					Debug.Log(FormatSummary(state.Source.DisplayName, entry));
 
 				if (state.Settings.WriteReport == false)
 					continue;

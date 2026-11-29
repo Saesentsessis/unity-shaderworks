@@ -8,10 +8,20 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 	/// A stripping source for the tests: keeps value 1 of its only group for contexts with Vulkan, value 0 for any other
 	/// context; names a user without a pattern for contexts with OpenGL ES 3 ("draws nothing there").
 	/// </summary>
+#if UNITY_6000_5_OR_NEWER
+	// Immutable: test data.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	internal sealed class PlatformTestSource : IShaderStrippingSource
 	{
 		public static readonly KeywordGroup Group = new("type", "Type", new[] { KeywordValue.Of("_A", "A"), KeywordValue.Of("_B", "B") });
 		public static readonly ShaderKeywordSchema Schema = new("platformTest", "Hidden/PlatformTest", "Platform Test", new[] { Group });
+
+		/// <param name="forTests">Unused: a constructor with a parameter keeps the stripper from creating this source in real
+		/// builds of projects that compile the tests.</param>
+		public PlatformTestSource(bool forTests)
+		{
+		}
 
 		public string Id => "test.platform";
 

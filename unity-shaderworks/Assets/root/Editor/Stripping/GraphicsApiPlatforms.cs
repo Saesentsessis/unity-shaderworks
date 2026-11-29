@@ -10,26 +10,27 @@ using Unity.Scripting.LifecycleManagement;
 
 namespace Saesentsessis.Shaders.Stripping
 {
-#if UNITY_6000_5_OR_NEWER
-	// Immutable: the graphics API table, built once from the Editor's own enums.
-	[NoAutoStaticsCleanup]
-#endif
 	/// <summary>
-	/// Which shader compiler platform compiles a graphics API's shaders, and the build target names overrides are stored
-	/// under.
+	/// Which shader compiler platform compiles a graphics API's shaders, the build target names overrides are stored
+	/// under, and stable platform names for logs and reports.
 	/// </summary>
 	/// <remarks>
 	/// Several APIs can share a compiler platform: Direct3D 11 and 12 share <c>D3D</c> until the Editor has a
 	/// <c>D3D12</c> platform (6000.7), and OpenGL ES 3 covers WebGL 2. Entries are matched by name, so APIs and platforms
 	/// that an Editor version lacks are simply absent.
 	/// </remarks>
+#if UNITY_6000_5_OR_NEWER
+	// Immutable: the graphics API table and platform names, built once from the Editor's own enums.
+	[NoAutoStaticsCleanup]
+#endif
 	public static class GraphicsApiPlatforms
 	{
 		private static readonly GraphicsApiPlatformName[] Names =
 		{
-			new("Direct3D11", "D3D"),
+			new("Direct3D11", "D3D", "D3D11"),
 			new("Direct3D12", "D3D12", "D3D"),
 			new("OpenGLES3", "GLES3x"),
+			new("OpenGLES2", "GLES20"),
 			new("OpenGLCore", "OpenGLCore"),
 			new("Metal", "Metal"),
 			new("Vulkan", "Vulkan"),
@@ -48,10 +49,29 @@ namespace Saesentsessis.Shaders.Stripping
 		private static readonly Dictionary<GraphicsDeviceType, ShaderCompilerPlatform> Table = CreateTable();
 
 		/// <summary>
+		/// One name per platform value: <c>ToString</c> of a value with two names (6000.7's <c>D3D11</c> = <c>D3D</c>)
+		/// isn't guaranteed to pick the same one, and reports must not change between Editor versions.
+		/// </summary>
+		private static readonly Dictionary<ShaderCompilerPlatform, string> PlatformNames = CreatePlatformNames();
+
+		/// <summary>
 		/// The compiler platform of <paramref name="api"/>; false for APIs this table doesn't know.
 		/// </summary>
 		public static bool TryGetCompilerPlatform(GraphicsDeviceType api, out ShaderCompilerPlatform platform)
 			=> Table.TryGetValue(api, out platform);
+
+		/// <summary>
+		/// Whether <paramref name="graphicsApi"/> (a <c>GraphicsDeviceType</c> name) is an API of this Editor that the table
+		/// maps to a compiler platform.
+		/// </summary>
+		public static bool IsMapped(string graphicsApi)
+			=> Enum.TryParse(graphicsApi, out GraphicsDeviceType api) && Table.ContainsKey(api);
+
+		/// <summary>
+		/// The platform's stable name (<c>D3D</c>, <c>GLES3x</c>, <c>Vulkan</c>…), the same on every Editor version.
+		/// </summary>
+		public static string NameOf(ShaderCompilerPlatform platform)
+			=> PlatformNames.TryGetValue(platform, out var name) ? name : platform.ToString();
 
 		/// <summary>
 		/// The graphics APIs of <paramref name="target"/>'s player settings that compile for <paramref name="platform"/>,
@@ -93,6 +113,21 @@ namespace Saesentsessis.Shaders.Stripping
 			}
 
 			return table;
+		}
+
+		private static Dictionary<ShaderCompilerPlatform, string> CreatePlatformNames()
+		{
+			var names = new Dictionary<ShaderCompilerPlatform, string>();
+			foreach (var name in Enum.GetNames(typeof(ShaderCompilerPlatform)))
+			{
+				var platform = (ShaderCompilerPlatform)Enum.Parse(typeof(ShaderCompilerPlatform), name);
+
+				// The older name wins where an Editor added an alias.
+				if (names.ContainsKey(platform) == false || name == "D3D")
+					names[platform] = name;
+			}
+
+			return names;
 		}
 	}
 }

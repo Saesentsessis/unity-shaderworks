@@ -10,6 +10,10 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 	/// Rules per shader compiler platform: the graphics API table, per-platform Automatic patterns, Custom overrides per
 	/// build target and graphics API, and the "used, but draws nothing here" case.
 	/// </summary>
+#if UNITY_6000_5_OR_NEWER
+	// Immutable: test data.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class PlatformTests
 	{
 		private static readonly KeywordGroup Group = new("g", "G", new[] { KeywordValue.None("Off"), KeywordValue.Of("_A", "A"), KeywordValue.Of("_B", "B") });
@@ -57,7 +61,7 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 		[Test]
 		public void Automatic_AsksTheSourcePerPlatform()
 		{
-			var source = new PlatformTestSource();
+			var source = new PlatformTestSource(true);
 			var schema = PlatformTestSource.Schema;
 
 			var vulkan = StrippingRules.Create(source, source.Settings, StrippingMode.Automatic, schema,
@@ -72,7 +76,7 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 		[Test]
 		public void Automatic_NamesWithoutPatterns_StripEverything()
 		{
-			var source = new PlatformTestSource();
+			var source = new PlatformTestSource(true);
 			var rules = StrippingRules.Create(source, source.Settings, StrippingMode.Automatic, PlatformTestSource.Schema,
 				Context(BuildTarget.Android, ShaderCompilerPlatform.GLES3x, GraphicsDeviceType.OpenGLES3), null);
 
@@ -160,7 +164,7 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 		[Test]
 		public void Custom_RulesUseTheContextsSelection()
 		{
-			var source = new PlatformTestSource();
+			var source = new PlatformTestSource(true);
 			var schema = PlatformTestSource.Schema;
 			source.Settings.AddOverride("Android", nameof(GraphicsDeviceType.Vulkan)).Deny(schema, 0, 0);
 

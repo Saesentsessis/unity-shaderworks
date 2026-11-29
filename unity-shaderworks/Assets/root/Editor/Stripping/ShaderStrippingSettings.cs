@@ -128,7 +128,9 @@ namespace Saesentsessis.Shaders.Stripping
 		/// <summary>
 		/// Custom: what a build keeps in <paramref name="context"/>. Each of the context's graphics APIs uses its own
 		/// override, else its target's, else the default selection; a platform shared by several APIs keeps the union of
-		/// theirs. Without graphics APIs: the target's override, else the default selection.
+		/// theirs. Without graphics APIs: the target's override, else the default selection; on a compiler platform, plus
+		/// the target's overrides of APIs the table doesn't map (they may be that platform's), so none of their values is
+		/// stripped unseen.
 		/// </summary>
 		public VariantBits GetCustomPattern(ShaderKeywordSchema schema, StrippingContext context)
 		{
@@ -137,7 +139,7 @@ namespace Saesentsessis.Shaders.Stripping
 
 			var apis = context.GraphicsApis;
 			if (apis.Count == 0)
-				return SelectionFor(context.TargetName).GetPattern(schema);
+				return WithoutApis(schema, context);
 
 			var union = default(VariantBits);
 			foreach (var api in apis)
@@ -216,6 +218,25 @@ namespace Saesentsessis.Shaders.Stripping
 			var exclusion = new ExcludedCombination(schema.Id);
 			Exclusions.Add(exclusion);
 			return exclusion;
+		}
+
+		/// <summary>
+		/// Custom: <see cref="GetCustomPattern(ShaderKeywordSchema, StrippingContext)"/> for a context without graphics APIs.
+		/// </summary>
+		private VariantBits WithoutApis(ShaderKeywordSchema schema, StrippingContext context)
+		{
+			var pattern = SelectionFor(context.TargetName).GetPattern(schema);
+			if (context.CompilerPlatform == UnityEditor.Rendering.ShaderCompilerPlatform.None)
+				return pattern;
+
+			foreach (var selection in CustomOverrideList)
+			{
+				if (selection != null && selection.Target == context.TargetName && selection.GraphicsApi.Length > 0
+				    && GraphicsApiPlatforms.IsMapped(selection.GraphicsApi) == false)
+					pattern |= selection.GetPattern(schema);
+			}
+
+			return pattern;
 		}
 	}
 }

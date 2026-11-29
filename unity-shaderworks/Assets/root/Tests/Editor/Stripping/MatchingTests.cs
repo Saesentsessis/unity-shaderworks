@@ -7,6 +7,10 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 	/// Decoding variants per pass and the keep / exclude rules, on a schema shaped like a two-pass shader whose first pass
 	/// has a group the second lacks.
 	/// </summary>
+#if UNITY_6000_5_OR_NEWER
+	// Immutable: test data.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public class MatchingTests
 	{
 		private static readonly KeywordGroup Fade = new("fade", "Fade", new[] { KeywordValue.None("Off"), KeywordValue.Of("_FADE", "On") });

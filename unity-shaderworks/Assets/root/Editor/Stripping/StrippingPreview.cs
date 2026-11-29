@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Unity.Collections;
-using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEditor.Rendering;
@@ -10,11 +9,22 @@ using UnityEngine.Rendering;
 namespace Saesentsessis.Shaders.Stripping
 {
 	/// <summary>
-	/// What a build for a target would keep of one schema's shader, without building: every variant of every pass
-	/// (Burst job), checked against the rules.
+	/// What a build for a target would keep of one schema's shader, without building: every pass's variants counted
+	/// against the rules (Burst jobs: enumerated for small passes, counted from the patterns for large ones; see
+	/// <see cref="PassVariantCounter"/>).
 	/// </summary>
+#if UNITY_6000_5_OR_NEWER
+	// Immutable: the stages a per-platform preview reads keywords from.
+	[Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
+#endif
 	public sealed class StrippingPreview
 	{
+		/// <summary>
+		/// The stages whose keywords a per-platform preview reads (a stage the pass lacks declares none).
+		/// </summary>
+		private static readonly ShaderType[] Stages =
+			{ ShaderType.Vertex, ShaderType.Fragment, ShaderType.Geometry, ShaderType.Hull, ShaderType.Domain };
+
 		/// <param name="mode">The mode to preview (Automatic while Custom is selected answers "Import from Automatic").</param>
 		public static StrippingPreview Create(IShaderStrippingSource source, ShaderStrippingSettings settings, StrippingMode mode,
 			ShaderKeywordSchema schema, BuildTarget target)
@@ -34,6 +44,14 @@ namespace Saesentsessis.Shaders.Stripping
 		/// </summary>
 		internal static StrippingPreview Create(IShaderStrippingSource source, ShaderStrippingSettings settings, StrippingMode mode,
 			ShaderKeywordSchema schema, StrippingContext context)
+			=> Create(source, settings, mode, schema, context, CountLimits.Default);
+
+		/// <summary>
+		/// <see cref="Create(IShaderStrippingSource, ShaderStrippingSettings, StrippingMode, ShaderKeywordSchema, StrippingContext)"/>
+		/// with the counter's limits (tests).
+		/// </summary>
+		internal static StrippingPreview Create(IShaderStrippingSource source, ShaderStrippingSettings settings, StrippingMode mode,
+			ShaderKeywordSchema schema, StrippingContext context, in CountLimits limits)
 		{
 			var shader = Shader.Find(schema.ShaderName);
 			var rules = StrippingRules.Create(source, settings, mode, schema, context, shader);
@@ -41,10 +59,29 @@ namespace Saesentsessis.Shaders.Stripping
 			if (shader == null)
 				return new StrippingPreview(schema, context, rules, default, $"shader '{schema.ShaderName}' wasn't found");
 
+			var counts = CountPasses(shader, schema, rules, context, limits, out var uncounted);
+			return new StrippingPreview(schema, context, rules, counts, uncounted);
+		}
+
+		/// <summary>
+		/// What Automatic (or Custom) keeps per group in <paramref name="context"/>, without counting variants ("Import from
+		/// Automatic").
+		/// </summary>
+		internal static VariantBits KeptValuesOf(IShaderStrippingSource source, ShaderStrippingSettings settings, StrippingMode mode,
+			ShaderKeywordSchema schema, StrippingContext context)
+			=> StrippingRules.Create(source, settings, mode, schema, context, Shader.Find(schema.ShaderName)).KeptValues;
+
+		/// <summary>
+		/// Every pass's variants and kept ones; <paramref name="uncounted"/> names the first pass too large to count what
+		/// is kept (its variants are still summed), or is null.
+		/// </summary>
+		private static VariantCounts CountPasses(Shader shader, ShaderKeywordSchema schema, StrippingRules rules,
+			StrippingContext context, in CountLimits limits, out string uncounted)
+		{
 			var counts = default(VariantCounts);
+			uncounted = null;
 			var groups = new List<int2>();
 			var keep = new NativeArray<VariantBits>(rules.Keep, Allocator.TempJob);
-			var result = new NativeReference<VariantCounts>(Allocator.TempJob);
 
 			try
 			{
@@ -65,15 +102,10 @@ namespace Saesentsessis.Shaders.Stripping
 						for (var g = 0; g < groups.Count; g++)
 							declared[g] = groups[g];
 
-						new CountVariantsJob
-						{
-							Groups = declared,
-							KeepPatterns = keep,
-							ExcludePatterns = exclusions,
-							Counts = result
-						}.Run();
+						if (PassVariantCounter.Count(declared, keep, exclusions, limits, out var passCounts) == CountMethod.Uncounted)
+							uncounted ??= $"subshader {subshader}, pass {pass} has too many variants to count what is kept ({passCounts.Variants})";
 
-						counts += result.Value;
+						counts += passCounts;
 					}
 					finally
 					{
@@ -85,14 +117,13 @@ namespace Saesentsessis.Shaders.Stripping
 			finally
 			{
 				keep.Dispose();
-				result.Dispose();
 			}
 
-			return new StrippingPreview(schema, context, rules, counts, null);
+			return counts;
 		}
 
 		/// <summary>
-		/// A pass's keywords over its stages; for one platform, the vertex and fragment stages' keywords on it.
+		/// A pass's keywords over its stages; for one platform, every stage's keywords on it.
 		/// </summary>
 		private static HashSet<string> PassKeywordNames(Shader shader, PassIdentifier pass, ShaderCompilerPlatform platform)
 		{
@@ -105,7 +136,7 @@ namespace Saesentsessis.Shaders.Stripping
 				return names;
 			}
 
-			foreach (var stage in new[] { ShaderType.Vertex, ShaderType.Fragment })
+			foreach (var stage in Stages)
 			{
 				foreach (var keyword in ShaderUtil.GetPassKeywords(shader, pass, stage, platform))
 					names.Add(keyword.name);

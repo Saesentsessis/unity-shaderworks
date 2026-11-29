@@ -4,7 +4,8 @@
 [![Releases](https://img.shields.io/github/release/Saesentsessis/unity-shaderworks.svg)](https://github.com/Saesentsessis/unity-shaderworks/releases)
 [![License](https://img.shields.io/github/license/Saesentsessis/unity-shaderworks?label=License&labelColor=333A41)](https://github.com/Saesentsessis/unity-shaderworks/blob/main/LICENSE)
 
-Editor tools for Unity shaders. Each tool is its own assembly, so a package takes only what it uses.
+Shader and GPU tools for Unity: editor tooling such as shader variant stripping, and runtime helpers for GPU buffers
+and device capabilities. Each tool is its own assembly, so a package takes only what it uses.
 
 ## Tools
 
@@ -28,8 +29,8 @@ settings, and what its features use), and the stripper only ever touches the sha
   values.
 - **Excluded combinations** apply in both modes and on every platform: every variant with all of an entry's picked
   values is stripped.
-- **Preview**: how many variants a build for the active target keeps, per graphics API, without building (a Burst job
-  counts them).
+- **Preview**: how many variants a build keeps, per shader compiler platform, without building: for the active target,
+  or the shown Custom tab's target (Burst jobs count them: small passes one by one, large ones from their patterns).
 - **Logs and reports**: one summary line per shader per build, and a JSON report per source in
   `Logs/ShaderStripping/<source id>.json`, with each platform's rules.
 - Settings (`ShaderStrippingSettings`) are serializable and drawn by `ShaderStrippingSettingsGui`, so a package can
@@ -38,7 +39,55 @@ settings, and what its features use), and the stripper only ever touches the sha
 Stripping only affects player and asset bundle builds; the Editor always has every variant. Anything the stripper
 doesn't recognize is kept (it fails open).
 
-Used by [Fuluma](https://github.com/Saesentsessis/Fuluma) (Project Settings > Fuluma).
+Guide and examples: [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md).
+
+### GPU buffers
+
+Assembly `Saesentsessis.Rendering.Buffers`, namespace `Saesentsessis.Rendering.Buffers` (runtime).
+
+Helpers for filling `GraphicsBuffer`s from jobs without stalls or per-frame allocations.
+
+- `GraphicsBufferWriter`: one buffer plus the write still in flight into it. It locks a region
+  (`LockBufferForWrite`), lets a job fill it (or schedules a Burst copy from a `NativeArray`), and unlocks only after
+  that job completes, so the driver never gets a region a worker is still writing.
+- `GraphicsBufferRing`: a rotation of identical buffers, one written per frame, so the CPU never writes the buffer the
+  GPU is still reading. Three buffers cover the usual one-to-two frame depth. Created from a `GraphicsBufferDescriptor`
+  (target, usage, count, stride).
+- `BufferRange` and `DirtyRange`: a run of elements, and the changed elements of a buffer as one interval for a single
+  `SetData`.
+- `ConstantBufferWindowLayout`: drawing from a constant buffer larger than one binding, in fixed-size windows at
+  aligned offsets (`MaterialPropertyBlock.SetConstantBuffer`). It returns each window's offset, the first item's row in
+  it and how many items fit, and sizes the buffer so every window is fully backed.
+
+Guide and examples: [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md).
+
+### GPU capabilities
+
+Assembly `Saesentsessis.Rendering.Capabilities`, namespace `Saesentsessis.Rendering.Capabilities` (runtime).
+
+- `GpuCapabilities`: what a device can do with per-instance data, read from `SystemInfo` (`Current`) or built by hand
+  in tests: the graphics API, instancing / compute shader / constant buffer binding support (`GpuCapabilityFlags`),
+  vertex-stage structured buffer inputs, the largest constant buffer binding and its offset alignment.
+- `SupportsStructuredBuffers(vertexBuffers)` and `SupportsConstantBufferWindow(windowBytes)`, with the 16 KB (OpenGL
+  ES 3.0 minimum) and 64 KB window sizes.
+- `UrpPrefersConstantBuffers(deviceType)`: the graphics APIs where URP 17 feeds its own light data through constant
+  buffers rather than structured buffers (OpenGL ES 3, OpenGL Core, Switch).
+
+Guide and examples: [GPU Capabilities](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuCapabilities.md).
+
+## Key Types
+
+| Type | Description | Documentation |
+|------|-------------|---------------|
+| `IShaderStrippingSource` | What a package implements: its shaders' keyword schemas, its settings, and the variants its features use per graphics API. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md) |
+| `ShaderKeywordSchema` | One shader's keyword groups and values, with stable ids and former ids for renames. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#2-the-schema) |
+| `ShaderStrippingSettings` | The package's stripping settings: mode, Custom selections per target and graphics API, exclusions, logs and reports. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#custom-mode) |
+| `ShaderStrippingSettingsGui` | Draws the settings on the package's own Project Settings page, with a preview per shader compiler platform. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#6-the-project-settings-page) |
+| `GraphicsBufferWriter` | One graphics buffer plus the job writing into its locked region; unlocks only after the job completes. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md) |
+| `GraphicsBufferRing` | A rotation of buffers, one written per frame, so the CPU never writes what the GPU is reading. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-per-frame-data-from-a-job) |
+| `DirtyRange` | The changed elements of a buffer as one interval, for a single `SetData`. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-uploading-changed-elements) |
+| `ConstantBufferWindowLayout` | Draws from a constant buffer larger than one binding, in aligned, fully backed windows. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-constant-buffer-windows) |
+| `GpuCapabilities` | What a device can do with per-instance data: instancing, structured buffers in vertex shaders, constant buffer windows. | [GPU Capabilities](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuCapabilities.md) |
 
 ## Requirements
 
@@ -49,22 +98,24 @@ Used by [Fuluma](https://github.com/Saesentsessis/Fuluma) (Project Settings > Fu
 
 ## Installation
 
-### OpenUPM
+### Method 1: OpenUPM (Recommended)
 
-```
+You can install this package via the [OpenUPM](https://openupm.com/) CLI:
+
+```bash
 openupm add com.saesentsessis.unity-shaderworks
 ```
 
-Or add the registry to `Packages/manifest.json` by hand:
+Or manually add the scoped registry to your `Packages/manifest.json`:
 
 ```json
 {
   "dependencies": {
-    "com.saesentsessis.unity-shaderworks": "0.1.1"
+    "com.saesentsessis.unity-shaderworks": "0.2.0"
   },
   "scopedRegistries": [
     {
-      "name": "package.openupm.com",
+      "name": "OpenUPM",
       "url": "https://package.openupm.com",
       "scopes": [
         "com.saesentsessis"
@@ -74,14 +125,33 @@ Or add the registry to `Packages/manifest.json` by hand:
 }
 ```
 
-### Git URL
+### Method 2: Unity package installer
 
-In the Package Manager, **+ > Add package from git URL...**:
+1. Download the latest `.unitypackage` from [GitHub Releases page](https://github.com/Saesentsessis/unity-shaderworks/releases).
+   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.2.0/ShaderWorks-Installer.unitypackage)
+2. Import the downloaded package into your Unity project.
+3. The installer will automatically configure OpenUPM in your `manifest.json` file and install the package dependencies.
+
+### Method 3: Install via Git URL
+
+1. Open Unity and navigate to `Window` -> `Package Manager`.
+2. Click on the `+` icon in the top left corner and select `Add package from git URL...`.
+3. ```
+   https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root
+   ```
+4. Click Add.
+
+You can specify exact release version of this package like this:
 
 ```
-https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.1.1
+https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.2.0
 ```
+
+## Used by
+
+- [Fuluma](https://github.com/Saesentsessis/Fuluma): fake volumetric lights for URP; uses the variant stripping, the GPU
+  buffers and the GPU capabilities.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+Licensed under the [MIT License](LICENSE).
