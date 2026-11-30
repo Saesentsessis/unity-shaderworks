@@ -5,7 +5,8 @@ namespace Saesentsessis.Rendering.Devices
 {
 	/// <summary>
 	/// Case-insensitive whole-string wildcard pattern: <c>*</c> any run, <c>?</c> one character, <c>[0-9a-f]</c> one
-	/// character of a class, <c>|</c> between alternatives, <c>\</c> escapes the next character. Parsed once; matching
+	/// character of a class (single characters and ranges of digits or letters; <c>\</c> escapes inside too; no negation),
+	/// <c>|</c> between alternatives (none empty), <c>\</c> escapes the next character. Parsed once; matching
 	/// allocates nothing (two-pointer wildcard matching, back to the last <c>*</c> on a mismatch, so no backtracking
 	/// blow-up). Chosen over <c>System.Text.RegularExpressions</c> after a measurement (ShaderWorks'
 	/// <c>docs/dev/PerPlatformStripping.md</c>, section 9).
@@ -41,32 +42,62 @@ namespace Saesentsessis.Rendering.Devices
 			// In pairs (low, high).
 			start = ranges.Count / 2;
 			var i = open + 1;
+			if (i < pattern.Length && (pattern[i] == '^' || pattern[i] == '!'))
+				throw new ArgumentException($"The class at {open} starts with '{pattern[i]}': negated classes aren't " +
+				                            "supported (escape it as \\" + pattern[i] + " to match it).");
+
 			while (i < pattern.Length && pattern[i] != ']')
 			{
-				var low = char.ToLowerInvariant(pattern[i]);
+				var low = ClassCharacter(pattern, ref i);
 				var high = low;
 				if (i + 2 < pattern.Length && pattern[i + 1] == '-' && pattern[i + 2] != ']')
 				{
-					high = char.ToLowerInvariant(pattern[i + 2]);
 					i += 2;
+					high = ClassCharacter(pattern, ref i);
+					CheckRange(open, low, high);
 				}
 
-				if (high < low)
-					throw new ArgumentException($"Pattern '{pattern}': range {low}-{high} is reversed.");
-
-				ranges.Add(low);
-				ranges.Add(high);
+				ranges.Add(char.ToLowerInvariant(low));
+				ranges.Add(char.ToLowerInvariant(high));
 				i++;
 			}
 
 			if (i == pattern.Length)
-				throw new ArgumentException($"Pattern '{pattern}': '[' at {open} is never closed.");
+				throw new ArgumentException($"'[' at {open} is never closed.");
 
 			count = ranges.Count / 2 - start;
 			if (count == 0)
-				throw new ArgumentException($"Pattern '{pattern}': empty class at {open}.");
+				throw new ArgumentException($"The class at {open} is empty.");
 
 			return i;
+		}
+
+		/// <summary>
+		/// The class character at <paramref name="i"/>, after a <c>\</c> if it is one (moving <paramref name="i"/> to it).
+		/// </summary>
+		private static char ClassCharacter(string pattern, ref int i)
+		{
+			if (pattern[i] != '\\')
+				return pattern[i];
+
+			if (++i == pattern.Length)
+				throw new ArgumentException("The pattern ends with an escape.");
+
+			return pattern[i];
+		}
+
+		/// <summary>
+		/// A range is two digits or two letters, in order (letters ignore case: <c>A-z</c> is <c>a-z</c>).
+		/// </summary>
+		private static void CheckRange(int open, char low, char high)
+		{
+			var digits = char.IsDigit(low) && char.IsDigit(high);
+			var letters = char.IsLetter(low) && char.IsLetter(high);
+			if (digits == false && letters == false)
+				throw new ArgumentException($"The range {low}-{high} in the class at {open} isn't digits or letters.");
+
+			if (char.ToLowerInvariant(high) < char.ToLowerInvariant(low))
+				throw new ArgumentException($"The range {low}-{high} in the class at {open} is reversed.");
 		}
 
 		/// <summary>
@@ -87,8 +118,8 @@ namespace Saesentsessis.Rendering.Devices
 		private readonly char[] _ranges;
 		private readonly int[] _alternativeEnds;
 
-		/// <exception cref="ArgumentException">The pattern is malformed (an unclosed or empty class, a reversed range, a
-		/// trailing escape).</exception>
+		/// <exception cref="ArgumentException">The pattern is malformed: an unclosed, empty or negated class, a reversed range
+		/// or one mixing digits and letters, an empty alternative, a trailing escape.</exception>
 		public WildcardPattern(string pattern)
 		{
 			if (pattern == null)
@@ -107,6 +138,9 @@ namespace Saesentsessis.Rendering.Devices
 				switch (c)
 				{
 					case '|':
+						if (kinds.Count == (ends.Count > 0 ? ends[^1] : 0))
+							throw new ArgumentException($"The alternative before '|' at {i} is empty.");
+
 						ends.Add(kinds.Count);
 						continue;
 					case '*':
@@ -123,13 +157,16 @@ namespace Saesentsessis.Rendering.Devices
 						continue;
 					case '\\':
 						if (++i == pattern.Length)
-							throw new ArgumentException($"Pattern '{pattern}' ends with an escape.");
+							throw new ArgumentException("The pattern ends with an escape.");
 						c = pattern[i];
 						break;
 				}
 
 				Add(Literal, char.ToLowerInvariant(c), 0, 0);
 			}
+
+			if (ends.Count > 0 && kinds.Count == ends[^1])
+				throw new ArgumentException("The last alternative, after the final '|', is empty.");
 
 			ends.Add(kinds.Count);
 

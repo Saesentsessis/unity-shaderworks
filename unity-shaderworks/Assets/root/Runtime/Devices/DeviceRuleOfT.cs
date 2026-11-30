@@ -17,7 +17,8 @@ namespace Saesentsessis.Rendering.Devices
 		public static DeviceRule<TValue> Use(string name, TValue value, params IDeviceCondition[] conditions)
 		{
 			var rule = new DeviceRule<TValue> { Name = name, Action = DeviceRuleAction.UseValue, value = value };
-			rule.Conditions.AddRange(conditions);
+			if (conditions != null)
+				rule.Conditions.AddRange(conditions);
 			return rule;
 		}
 
@@ -27,7 +28,8 @@ namespace Saesentsessis.Rendering.Devices
 		public static DeviceRule<TValue> Deny(string name, params IDeviceCondition[] conditions)
 		{
 			var rule = new DeviceRule<TValue> { Name = name, Action = DeviceRuleAction.Deny };
-			rule.Conditions.AddRange(conditions);
+			if (conditions != null)
+				rule.Conditions.AddRange(conditions);
 			return rule;
 		}
 

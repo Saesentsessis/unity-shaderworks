@@ -34,6 +34,19 @@ namespace Saesentsessis.Rendering.Devices.Tests
 		[TestCase(@"\*literal", "Xliteral", false)]
 		[TestCase(@"a\|b", "a|b", true)]
 		[TestCase("Ä*", "äpfel", true)]
+		[TestCase(@"[\]]", "]", true)]
+		[TestCase(@"[a\-z]", "-", true)]
+		[TestCase(@"[a\-z]", "z", true)]
+		[TestCase(@"[a\-z]", "b", false)]
+		[TestCase("[a|b]", "|", true)]
+		[TestCase("[A-z]x", "Qx", true)]
+		[TestCase("*|*", "", true)]
+		[TestCase("a*|b", "b", true)]
+		[TestCase("a*|b", "ab", true)]
+		[TestCase("**", "anything", true)]
+		[TestCase(@"\\", "\\", true)]
+		[TestCase(@"\[0x8*", "[0x80000000]", true)]
+		[TestCase(@"\^3", "^3", true)]
 		public void Matches_TheWholeStringIgnoringCase(string pattern, string text, bool expected)
 		{
 			Assert.AreEqual(expected, new WildcardPattern(pattern).IsMatch(text));
@@ -48,13 +61,23 @@ namespace Saesentsessis.Rendering.Devices.Tests
 		[TestCase("[0-9")]
 		[TestCase("[]")]
 		[TestCase("[9-0]")]
+		[TestCase("[Z-a]")]
+		[TestCase("[0-z]")]
+		[TestCase("[a-9]")]
+		[TestCase("[^0-9]")]
+		[TestCase("[!a]")]
+		[TestCase(@"[a\")]
+		[TestCase("ARM|")]
+		[TestCase("|ARM")]
+		[TestCase("a||b")]
 		[TestCase(@"trailing\")]
 		public void Malformed_PatternsReportTheirError(string pattern)
 		{
 			Assert.Throws<ArgumentException>(() => _ = new WildcardPattern(pattern));
 			Assert.IsFalse(WildcardPattern.TryParse(pattern, out var compiled, out var error));
 			Assert.IsNull(compiled);
-			StringAssert.Contains("Pattern", error);
+			Assert.IsNotEmpty(error);
+			StringAssert.DoesNotContain(pattern, error, "The pattern is right above the message: it isn't repeated.");
 		}
 
 		// The matcher measurement's rules, against its devices: exactly the expected ones match.

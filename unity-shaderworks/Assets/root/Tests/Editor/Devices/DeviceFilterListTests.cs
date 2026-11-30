@@ -1,17 +1,26 @@
+using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using Saesentsessis.Rendering.Devices.Editor;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+#if UNITY_6000_5_OR_NEWER
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace Saesentsessis.Rendering.Devices.Tests
 {
 	/// <summary>
 	/// First match wins, Deny, exceptions above broader rules, the build-time walk for variant stripping
 	/// (<see cref="DeviceFilterList{TRule, TValue}.CollectReachable"/>), serialization of rules and their
-	/// <c>[SerializeReference]</c> conditions, the match cache and the inspector's helpers.
+	/// <c>[SerializeReference]</c> conditions, the match cache, change notifications and the inspector's helpers.
 	/// </summary>
+#if UNITY_6000_5_OR_NEWER
+	// Statics: the made-up devices and API sets (immutable).
+	[NoAutoStaticsCleanup]
+#endif
 	public class DeviceFilterListTests
 	{
 		// ---------- Helpers ----------
@@ -348,7 +357,8 @@ namespace Saesentsessis.Rendering.Devices.Tests
 		{
 			CollectionAssert.IsSubsetOf(new[] { typeof(GraphicsApiCondition), typeof(NumberCondition), typeof(TextCondition) },
 				DeviceConditionTypes.All);
-			Assert.AreEqual("Graphics Api", DeviceConditionTypes.DisplayName(typeof(GraphicsApiCondition)));
+			Assert.AreEqual("Graphics API", DeviceConditionTypes.DisplayName(typeof(GraphicsApiCondition)));
+			Assert.AreEqual("Text", DeviceConditionTypes.DisplayName(typeof(TextCondition)));
 			Assert.IsFalse(DeviceConditionTypes.IsOffered(typeof(IDeviceCondition)));
 		}
 
@@ -359,10 +369,9 @@ namespace Saesentsessis.Rendering.Devices.Tests
 				DeviceRule<TestValue>.Use("Mali", TestValue.Constant, Renderer("Mali-*")));
 			var adreno320 = new DeviceDescription(GraphicsDeviceType.OpenGLES3, "Qualcomm", "Adreno (TM) 320", "OpenGL ES 3.0",
 				"samsung SGH-M919", 29, 35, 512, 2000);
-			var applied = list.ApplyDenyInEditor;
 			try
 			{
-				list.ApplyDenyInEditor = false;
+				Assert.IsFalse(list.ApplyDenyInEditor, "Off by default.");
 				StringAssert.Contains("is denied by rule 0 'Adreno 3xx' of Test List in players",
 					DeviceFilterListEditor.DescribeMatch(list, adreno320, out var type));
 				Assert.AreEqual(MessageType.Warning, type);
@@ -378,7 +387,322 @@ namespace Saesentsessis.Rendering.Devices.Tests
 			}
 			finally
 			{
-				list.ApplyDenyInEditor = applied;
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		// ---------- Audit follow-ups ----------
+
+		[Test]
+		public void DefaultMatch_IsNotAMatch()
+		{
+			var match = default(DeviceFilterMatch<TestValue>);
+			Assert.IsFalse(match.Matched);
+			Assert.IsFalse(match.HasValue);
+			Assert.IsFalse(match.Denied);
+			Assert.AreEqual(-1, match.Index);
+			Assert.AreEqual(-1, DeviceFilterMatch<TestValue>.None.Index);
+
+			var first = new DeviceFilterMatch<TestValue>(0, false, TestValue.Constant);
+			Assert.IsTrue(first.HasValue);
+			Assert.AreEqual(0, first.Index);
+			Assert.AreEqual(TestValue.Constant, first.Value);
+		}
+
+		[Test]
+		public void IsDeniedHere_NeedsADenyThatApplies()
+		{
+			var list = List(DeviceRule<TestValue>.Deny("Mali", Renderer("Mali-*")));
+			try
+			{
+				var match = list.Match(MaliGles);
+				Assert.IsTrue(match.Denied);
+				Assert.IsFalse(list.IsDeniedHere(match), "Deny rules apply in players only.");
+				list.ApplyDenyInEditor = true;
+				Assert.IsTrue(list.IsDeniedHere(match));
+				Assert.IsFalse(list.IsDeniedHere(list.Match(Adreno640)), "No rule matched.");
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		// Lists made in memory keep the toggle in a field: another list starts off, and nothing is written to the user's
+		// preferences or the project's settings.
+		[Test]
+		public void ApplyDenyInEditor_InMemory_IsPerListAndRaisesChanged()
+		{
+			var first = List();
+			var second = List();
+			try
+			{
+				var changes = 0;
+				first.Changed += _ => changes++;
+				first.ApplyDenyInEditor = true;
+				first.ApplyDenyInEditor = true;
+				Assert.AreEqual(1, changes, "Raised once, for the change.");
+				Assert.IsTrue(first.DenyApplies);
+				Assert.IsFalse(second.ApplyDenyInEditor);
+			}
+			finally
+			{
+				Object.DestroyImmediate(first);
+				Object.DestroyImmediate(second);
+			}
+		}
+
+		[Test]
+		public void ClearMatchCache_RaisesChanged()
+		{
+			var list = List(DeviceRule<TestValue>.Use("Everything", TestValue.Constant));
+			try
+			{
+				DeviceFilterList changed = null;
+				list.Changed += source => changed = source;
+				list.ClearMatchCache();
+				Assert.AreSame(list, changed);
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		// An inspector edit applies through a SerializedObject, which calls OnValidate: the cached match follows the edit.
+		[Test]
+		public void InspectorEdit_ClearsTheCachedMatch()
+		{
+			var list = List(DeviceRule<TestValue>.Use("Everything", TestValue.Constant));
+			try
+			{
+				Assert.AreEqual(TestValue.Constant, list.MatchCurrent().Value);
+				var changes = 0;
+				list.Changed += _ => changes++;
+
+				using var serialized = new SerializedObject(list);
+				serialized.FindProperty("rules").GetArrayElementAtIndex(0).FindPropertyRelative("value").intValue =
+					(int)TestValue.PreferStructured;
+				serialized.ApplyModifiedProperties();
+
+				Assert.AreEqual(TestValue.PreferStructured, list.MatchCurrent().Value);
+				Assert.Greater(changes, 0);
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		[Test]
+		public void CollectReachable_AnyApi_TreatsApiConditionsAsMaybe()
+		{
+			var list = List(
+				DeviceRule<TestValue>.Use("OpenGL ES", TestValue.Constant, Api(GraphicsDeviceType.OpenGLES3)),
+				DeviceRule<TestValue>.Use("Everything", TestValue.PreferStructured));
+			try
+			{
+				foreach (var apis in new[] { null, new GraphicsDeviceType[0] })
+				{
+					CollectionAssert.AreEqual(new[] { TestValue.Constant, TestValue.PreferStructured },
+						Reachable(list, apis, out var fallsThrough));
+					Assert.IsFalse(fallsThrough, "The unconditional rule ends the walk.");
+				}
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		[Test]
+		public void CollectReachable_MalformedPattern_IsNeverReachable()
+		{
+			var list = List(DeviceRule<TestValue>.Use("Broken", TestValue.Constant, Renderer("Mali-G[5")));
+			try
+			{
+				CollectionAssert.IsEmpty(Reachable(list, Gles, out var fallsThrough));
+				Assert.IsTrue(fallsThrough);
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		[Test]
+		public void CollectReachable_AppendsToValues()
+		{
+			var list = List(
+				DeviceRule<TestValue>.Use("A", TestValue.Constant, Renderer("A*")),
+				DeviceRule<TestValue>.Use("B", TestValue.PreferStructured, Renderer("B*")));
+			try
+			{
+				var values = new List<TestValue> { TestValue.Constant };
+				list.CollectReachable(Gles, values, out _);
+				CollectionAssert.AreEqual(new[] { TestValue.Constant, TestValue.PreferStructured }, values,
+					"Appended, each value once, also against what the list already held.");
+				Assert.Throws<ArgumentNullException>(() => list.CollectReachable(Gles, null, out _));
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		// A stored action outside the enum (a hand-edited asset, a value added later) gives a value at runtime; the build
+		// must keep that value's variants too.
+		[Test]
+		public void UnknownAction_AgreesBetweenMatchAndCollectReachable()
+		{
+			var rule = DeviceRule<TestValue>.Use("Odd", TestValue.Constant, Renderer("Mali-*"));
+			rule.Action = (DeviceRuleAction)2;
+			var list = List(rule);
+			try
+			{
+				Assert.IsTrue(list.Match(MaliGles).HasValue);
+				CollectionAssert.AreEqual(new[] { TestValue.Constant }, Reachable(list, Gles, out _));
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		[Test]
+		public void CollectErrors_ReportsMalformedPatternsAndMissingClasses()
+		{
+			var broken = DeviceRule<TestValue>.Use("Broken", TestValue.Constant, Renderer("Mali-G[5"));
+			broken.Conditions.Add(null);
+			var list = List(DeviceRule<TestValue>.Use("Fine", TestValue.Auto, Renderer("Mali-*")), broken);
+			try
+			{
+				var errors = new List<string>();
+				Assert.IsTrue(list.CollectErrors(errors));
+				Assert.AreEqual(2, errors.Count, string.Join("\n", errors));
+				StringAssert.Contains("rule 1 'Broken'", errors[0]);
+				StringAssert.Contains("condition 1", errors[1]);
+
+				errors.Clear();
+				list.Rules.RemoveAt(1);
+				Assert.IsFalse(list.CollectErrors(errors));
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		[Test]
+		public void NullConditionArrays_AreAccepted()
+		{
+			Assert.AreEqual(0, DeviceRule<TestValue>.Use("x", TestValue.Auto, null).Conditions.Count);
+			Assert.AreEqual(0, DeviceRule<TestValue>.Deny("x", null).Conditions.Count);
+			Assert.AreEqual(0, new GraphicsApiCondition(null).Apis.Count);
+		}
+
+		// Unity's default add copies the last rule, [SerializeReference] conditions included; the inspector's add starts a
+		// clean rule instead.
+		[Test]
+		public void AddingARule_InTheInspector_StartsEmpty()
+		{
+			var list = List(DeviceRule<TestValue>.Deny("Mali", Renderer("Mali-*")));
+			try
+			{
+				using var serialized = new SerializedObject(list);
+				DeviceFilterListEditor.AddRule(serialized.FindProperty("rules"));
+				serialized.ApplyModifiedPropertiesWithoutUndo();
+
+				Assert.AreEqual(2, list.RuleCount);
+				Assert.AreEqual(string.Empty, list.Rules[1].Name);
+				Assert.AreEqual(DeviceRuleAction.UseValue, list.Rules[1].Action);
+				Assert.AreEqual(0, list.Rules[1].Conditions.Count);
+				Assert.AreEqual(1, list.Rules[0].Conditions.Count, "The rule above keeps its condition.");
+				Assert.AreEqual("Mali-*", ((TextCondition)list.Rules[0].Conditions[0]).Pattern);
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		[Test]
+		public void RemovingACondition_RemovesExactlyThatOne()
+		{
+			var list = List(DeviceRule<TestValue>.Use("Three", TestValue.Constant, Renderer("A*"), Api(GraphicsDeviceType.Vulkan),
+				new NumberCondition()));
+			try
+			{
+				using var serialized = new SerializedObject(list);
+				var conditions = serialized.FindProperty("rules").GetArrayElementAtIndex(0).FindPropertyRelative("conditions");
+				conditions.DeleteArrayElementAtIndex(1);
+				serialized.ApplyModifiedPropertiesWithoutUndo();
+
+				var left = list.Rules[0].Conditions;
+				Assert.AreEqual(2, left.Count);
+				Assert.IsInstanceOf<TextCondition>(left[0]);
+				Assert.IsInstanceOf<NumberCondition>(left[1]);
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		// The drawer's height follows what it draws: collapsed is one line, a Deny rule hides the value, a message adds a box.
+		[Test]
+		public void RuleDrawer_HeightFollowsWhatItDraws()
+		{
+			var list = List(
+				DeviceRule<TestValue>.Use("Use", TestValue.Constant, Renderer("Mali-*")),
+				DeviceRule<TestValue>.Deny("Deny", Renderer("Mali-*")),
+				DeviceRule<TestValue>.Use("Broken", TestValue.Constant, Renderer("Mali-G[5")));
+			try
+			{
+				using var serialized = new SerializedObject(list);
+				var rules = serialized.FindProperty("rules");
+				var drawer = new DeviceRuleDrawer();
+				var use = rules.GetArrayElementAtIndex(0);
+				var deny = rules.GetArrayElementAtIndex(1);
+				var broken = rules.GetArrayElementAtIndex(2);
+
+				use.isExpanded = false;
+				Assert.AreEqual(EditorGUIUtility.singleLineHeight, drawer.GetPropertyHeight(use, GUIContent.none));
+
+				use.isExpanded = deny.isExpanded = broken.isExpanded = true;
+				var useHeight = drawer.GetPropertyHeight(use, GUIContent.none);
+				Assert.Less(drawer.GetPropertyHeight(deny, GUIContent.none), useHeight, "The value is hidden for Deny.");
+				Assert.Greater(drawer.GetPropertyHeight(broken, GUIContent.none), useHeight, "The error box.");
+
+				var condition = broken.FindPropertyRelative("conditions").GetArrayElementAtIndex(0);
+				Assert.IsNotNull(DeviceRuleDrawer.MessageOf(condition, out var type));
+				Assert.AreEqual(MessageType.Error, type);
+			}
+			finally
+			{
+				Object.DestroyImmediate(list);
+			}
+		}
+
+		[Test]
+		public void ApiSet_MenuKeepsStoredApisItDoesNotOffer()
+		{
+			var list = List(DeviceRule<TestValue>.Use("APIs", TestValue.Constant,
+				Api((GraphicsDeviceType)9999, GraphicsDeviceType.Vulkan, GraphicsDeviceType.Vulkan)));
+			try
+			{
+				using var serialized = new SerializedObject(list);
+				var apis = serialized.FindProperty("rules").GetArrayElementAtIndex(0).FindPropertyRelative("conditions")
+					.GetArrayElementAtIndex(0).FindPropertyRelative(GraphicsApiSetField.FieldName);
+
+				CollectionAssert.Contains(GraphicsApiSetField.MenuApis(apis), (GraphicsDeviceType)9999);
+				GraphicsApiSetField.Toggle(apis, GraphicsDeviceType.Vulkan);
+				Assert.IsFalse(GraphicsApiSetField.Contains(apis, GraphicsDeviceType.Vulkan), "Every copy removed.");
+				GraphicsApiSetField.Toggle(apis, (GraphicsDeviceType)9999);
+				Assert.AreEqual(0, apis.arraySize);
+			}
+			finally
+			{
 				Object.DestroyImmediate(list);
 			}
 		}

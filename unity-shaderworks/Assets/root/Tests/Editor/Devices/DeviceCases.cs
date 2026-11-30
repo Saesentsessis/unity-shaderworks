@@ -1,5 +1,5 @@
 using System;
-using System.IO;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -7,15 +7,28 @@ namespace Saesentsessis.Rendering.Devices.Tests
 {
 	/// <summary>
 	/// <c>DeviceMatchingCases.json</c>, from the matcher measurement (ShaderWorks' <c>docs/dev/DeviceMatching/</c>): 12
-	/// devices (4 captured from the user's phones and PC, 8 representative) and 15 text rules with the devices each must
+	/// devices (4 captured from real phones and a PC, 8 representative) and 15 text rules with the devices each must
 	/// match.
 	/// </summary>
 	[Serializable]
 	public sealed class DeviceCases
 	{
-		public const string FilePath = "Packages/com.saesentsessis.unity-shaderworks/Tests/Editor/Devices/DeviceMatchingCases.json";
+		public const string FileName = "DeviceMatchingCases";
 
-		public static DeviceCases Load() => JsonUtility.FromJson<DeviceCases>(File.ReadAllText(Path.GetFullPath(FilePath)));
+		/// <summary>
+		/// The case file, found by name wherever the package is (a package or a project's Assets).
+		/// </summary>
+		public static DeviceCases Load()
+		{
+			foreach (var guid in AssetDatabase.FindAssets(FileName + " t:TextAsset"))
+			{
+				var path = AssetDatabase.GUIDToAssetPath(guid);
+				if (path.EndsWith("/Devices/" + FileName + ".json", StringComparison.Ordinal))
+					return JsonUtility.FromJson<DeviceCases>(AssetDatabase.LoadAssetAtPath<TextAsset>(path).text);
+			}
+
+			throw new InvalidOperationException($"{FileName}.json wasn't found.");
+		}
 
 		/// <summary>
 		/// The case's device; its API from the version string, the numbers 0.

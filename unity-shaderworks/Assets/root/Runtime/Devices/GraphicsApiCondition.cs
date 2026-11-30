@@ -20,7 +20,7 @@ namespace Saesentsessis.Rendering.Devices
 
 		public GraphicsApiCondition(params GraphicsDeviceType[] apis)
 		{
-			this.apis = new List<GraphicsDeviceType>(apis);
+			this.apis = apis == null ? new List<GraphicsDeviceType>() : new List<GraphicsDeviceType>(apis);
 		}
 
 		/// <summary>

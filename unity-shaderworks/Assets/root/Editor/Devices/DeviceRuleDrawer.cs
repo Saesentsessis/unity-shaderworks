@@ -1,14 +1,22 @@
 using System;
 using UnityEditor;
 using UnityEngine;
+#if UNITY_6000_5_OR_NEWER
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace Saesentsessis.Rendering.Devices.Editor
 {
 	/// <summary>
 	/// Draws a <see cref="DeviceRule"/> (and every class derived from it): name, action, the value fields (hidden for
 	/// Deny), then the conditions, each with its fields and a remove button, and an Add Condition menu of every
-	/// condition class (<see cref="DeviceConditionTypes"/>). A text condition's malformed pattern shows its error.
+	/// condition class (<see cref="DeviceConditionTypes"/>). A text condition's malformed pattern shows its error, and
+	/// spaces around its alternatives a warning.
 	/// </summary>
+#if UNITY_6000_5_OR_NEWER
+	// Statics: GUI labels (immutable) and the width messages were last drawn at (a layout cache that drawing refreshes).
+	[NoAutoStaticsCleanup]
+#endif
 	[CustomPropertyDrawer(typeof(DeviceRule), true)]
 	internal sealed class DeviceRuleDrawer : PropertyDrawer
 	{
@@ -16,11 +24,17 @@ namespace Saesentsessis.Rendering.Devices.Editor
 		private const string ActionField = "action";
 		private const string ConditionsField = "conditions";
 		private const float RemoveButtonWidth = 22f;
+		private const float AddButtonWidth = 140f;
 		private const string ApiSetTooltip = "The device's graphics API must be one of these; none ticked means any API.";
 
 		private static readonly GUIContent ConditionsLabel = new("Conditions", "All must hold; none means every device.");
 		private static readonly GUIContent AddConditionLabel = new("Add Condition");
 		private static readonly GUIContent RemoveLabel = new("-", "Remove this condition.");
+
+		/// <summary>
+		/// Width of the last message box drawn; heights are measured for it (0 before the first draw).
+		/// </summary>
+		private static float s_messageWidth;
 
 		private static float Line => EditorGUIUtility.singleLineHeight;
 
@@ -32,13 +46,13 @@ namespace Saesentsessis.Rendering.Devices.Editor
 		internal static string HeaderOf(SerializedProperty rule)
 		{
 			var name = rule.FindPropertyRelative(NameField).stringValue;
-			var action = (DeviceRuleAction)rule.FindPropertyRelative(ActionField).enumValueIndex;
+			var action = (DeviceRuleAction)rule.FindPropertyRelative(ActionField).intValue;
 			var verb = action == DeviceRuleAction.Deny ? "Deny" : "Use Value";
 			return string.IsNullOrEmpty(name) ? $"Rule: {verb}" : $"{name}: {verb}";
 		}
 
 		private static bool IsDeny(SerializedProperty rule)
-			=> rule.FindPropertyRelative(ActionField).enumValueIndex == (int)DeviceRuleAction.Deny;
+			=> rule.FindPropertyRelative(ActionField).intValue == (int)DeviceRuleAction.Deny;
 
 		private static bool IsRuleBaseField(SerializedProperty child)
 			=> child.name == NameField || child.name == ActionField || child.name == ConditionsField;
@@ -49,11 +63,49 @@ namespace Saesentsessis.Rendering.Devices.Editor
 			return value == null ? "Missing condition class" : DeviceConditionTypes.DisplayName(value.GetType());
 		}
 
-		private static string ErrorOf(SerializedProperty condition)
-			=> condition.managedReferenceValue is TextCondition text ? text.Error : null;
+		/// <summary>
+		/// What to say under a condition: a text condition's error, else its warning; null when there's nothing.
+		/// </summary>
+		internal static string MessageOf(SerializedProperty condition, out MessageType type)
+		{
+			if (condition.managedReferenceValue is TextCondition text)
+			{
+				if (text.Error != null)
+				{
+					type = MessageType.Error;
+					return text.Error;
+				}
 
-		private static float ErrorHeight(string error)
-			=> error == null ? 0f : EditorStyles.helpBox.CalcHeight(new GUIContent(error), EditorGUIUtility.currentViewWidth - 60f) + Spacing;
+				if (text.Warning != null)
+				{
+					type = MessageType.Warning;
+					return text.Warning;
+				}
+			}
+
+			type = MessageType.None;
+			return null;
+		}
+
+		/// <summary>
+		/// The message box's height, with spacing, for the width it was last drawn at (and its icon).
+		/// </summary>
+		private static float MessageHeight(string message, MessageType type)
+		{
+			if (message == null)
+				return 0f;
+
+			// The box is at least two lines. Outside OnGUI (Event.current unset) there is neither a view width nor a loaded
+			// GUI skin to measure the text with: count the minimum.
+			var minimum = Line * 2f;
+			if (Event.current == null)
+				return minimum + Spacing;
+
+			var width = s_messageWidth > 0f ? s_messageWidth : EditorGUIUtility.currentViewWidth - 120f;
+			var icon = EditorGUIUtility.IconContent(type == MessageType.Error ? "console.erroricon" : "console.warnicon").image;
+			var height = EditorStyles.helpBox.CalcHeight(new GUIContent(message, icon), width);
+			return (height > minimum ? height : minimum) + Spacing;
+		}
 
 		private static float ConditionHeight(SerializedProperty condition)
 		{
@@ -70,7 +122,8 @@ namespace Saesentsessis.Rendering.Devices.Editor
 				}
 			}
 
-			return height + ErrorHeight(ErrorOf(condition));
+			var message = MessageOf(condition, out var type);
+			return height + MessageHeight(message, type);
 		}
 
 		/// <summary>
@@ -179,7 +232,7 @@ namespace Saesentsessis.Rendering.Devices.Editor
 
 			row.height = Line;
 			var button = EditorGUI.IndentedRect(row);
-			button.width = Mathf.Min(button.width, 140f);
+			button.width = button.width < AddButtonWidth ? button.width : AddButtonWidth;
 			if (GUI.Button(button, AddConditionLabel, EditorStyles.miniPullDown))
 				ShowAddMenu(conditions);
 
@@ -188,7 +241,7 @@ namespace Saesentsessis.Rendering.Devices.Editor
 		}
 
 		/// <summary>
-		/// One condition: a title row with the remove button, its fields, its error. Returns whether to remove it.
+		/// One condition: a title row with the remove button, its fields, its message. Returns whether to remove it.
 		/// </summary>
 		private static bool DrawCondition(ref Rect row, SerializedProperty condition)
 		{
@@ -218,11 +271,12 @@ namespace Saesentsessis.Rendering.Devices.Editor
 				}
 			}
 
-			var error = ErrorOf(condition);
-			if (error != null)
+			var message = MessageOf(condition, out var type);
+			s_messageWidth = EditorGUI.IndentedRect(row).width;
+			if (message != null)
 			{
-				row.height = ErrorHeight(error) - Spacing;
-				EditorGUI.HelpBox(EditorGUI.IndentedRect(row), error, MessageType.Error);
+				row.height = MessageHeight(message, type) - Spacing;
+				EditorGUI.HelpBox(EditorGUI.IndentedRect(row), message, type);
 				row.y += row.height + Spacing;
 			}
 

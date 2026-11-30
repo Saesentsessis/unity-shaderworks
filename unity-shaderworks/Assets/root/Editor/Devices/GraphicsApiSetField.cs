@@ -77,14 +77,15 @@ namespace Saesentsessis.Rendering.Devices.Editor
 		public static bool Contains(SerializedProperty apis, GraphicsDeviceType api) => IndexOf(apis, api) >= 0;
 
 		/// <summary>
-		/// Adds <paramref name="api"/> to the set, or removes it when it's there. Doesn't apply the change.
+		/// Adds <paramref name="api"/> to the set, or removes it (every copy) when it's there. Doesn't apply the change.
 		/// </summary>
 		public static void Toggle(SerializedProperty apis, GraphicsDeviceType api)
 		{
-			var index = IndexOf(apis, api);
-			if (index >= 0)
+			if (IndexOf(apis, api) >= 0)
 			{
-				apis.DeleteArrayElementAtIndex(index);
+				for (var index = IndexOf(apis, api); index >= 0; index = IndexOf(apis, api))
+					apis.DeleteArrayElementAtIndex(index);
+
 				return;
 			}
 
@@ -92,9 +93,26 @@ namespace Saesentsessis.Rendering.Devices.Editor
 			apis.GetArrayElementAtIndex(apis.arraySize - 1).intValue = (int)api;
 		}
 
+		/// <summary>
+		/// The menu's APIs: <see cref="SelectableApis"/>, then the ones the set holds that aren't among them (an API this
+		/// Editor marks obsolete, or doesn't know), so they can be unticked too.
+		/// </summary>
+		public static List<GraphicsDeviceType> MenuApis(SerializedProperty apis)
+		{
+			var menu = new List<GraphicsDeviceType>(SelectableApis);
+			for (var i = 0; i < apis.arraySize; i++)
+			{
+				var api = (GraphicsDeviceType)apis.GetArrayElementAtIndex(i).intValue;
+				if (menu.Contains(api) == false)
+					menu.Add(api);
+			}
+
+			return menu;
+		}
+
 		public static void Draw(Rect row, SerializedProperty apis, GUIContent label)
 		{
-			EditorGUI.BeginProperty(row, label, apis);
+			label = EditorGUI.BeginProperty(row, label, apis);
 			var field = EditorGUI.PrefixLabel(row, label);
 			if (EditorGUI.DropdownButton(field, new GUIContent(Summary(apis)), FocusType.Keyboard))
 				ShowMenu(field, apis.Copy());
@@ -124,7 +142,7 @@ namespace Saesentsessis.Rendering.Devices.Editor
 			});
 			menu.AddSeparator(string.Empty);
 
-			foreach (var api in SelectableApis)
+			foreach (var api in MenuApis(apis))
 			{
 				var selected = api;
 				menu.AddItem(new GUIContent(api.ToString()), Contains(apis, api), () =>

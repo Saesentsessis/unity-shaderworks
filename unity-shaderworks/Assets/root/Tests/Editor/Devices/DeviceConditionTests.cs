@@ -1,6 +1,11 @@
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.TestTools;
+#if UNITY_6000_5_OR_NEWER
+using Unity.Scripting.LifecycleManagement;
+#endif
 
 namespace Saesentsessis.Rendering.Devices.Tests
 {
@@ -8,6 +13,10 @@ namespace Saesentsessis.Rendering.Devices.Tests
 	/// The built-in conditions on made-up devices, what a build can tell about each (<see cref="IDeviceCondition.Reach"/>),
 	/// and this machine's description.
 	/// </summary>
+#if UNITY_6000_5_OR_NEWER
+	// Statics: the made-up devices (immutable).
+	[NoAutoStaticsCleanup]
+#endif
 	public class DeviceConditionTests
 	{
 		// ---------- Helpers ----------
@@ -48,7 +57,8 @@ namespace Saesentsessis.Rendering.Devices.Tests
 			Assert.IsTrue(new TextCondition(DeviceTextField.Version, "*v1.r49p*").Matches(MaliGles));
 			Assert.IsTrue(new TextCondition(DeviceTextField.Model, "Xiaomi *").Matches(MaliGles));
 			Assert.IsFalse(new TextCondition(DeviceTextField.Model, "samsung *").Matches(MaliGles));
-			Assert.IsFalse(new TextCondition(DeviceTextField.Renderer, "*").Matches(default), "No text: no match.");
+			Assert.IsTrue(new TextCondition(DeviceTextField.Renderer, "*").Matches(default), "Unfilled text is empty: * matches it.");
+			Assert.IsFalse(new TextCondition(DeviceTextField.Renderer, "?*").Matches(default));
 			Assert.AreEqual(ConditionReach.Maybe, new TextCondition(DeviceTextField.Renderer, "*").Reach(Android));
 		}
 
@@ -56,7 +66,10 @@ namespace Saesentsessis.Rendering.Devices.Tests
 		public void Text_MalformedPattern_MatchesNothingAndSaysWhy()
 		{
 			var condition = new TextCondition(DeviceTextField.Renderer, "Mali-G[5");
+			LogAssert.Expect(LogType.Warning, new Regex("matches no device"));
 			Assert.IsFalse(condition.Matches(MaliGles));
+			Assert.IsFalse(condition.Matches(MaliGles), "Logged once.");
+			LogAssert.NoUnexpectedReceived();
 			Assert.IsNotNull(condition.Error);
 			Assert.AreEqual(ConditionReach.Never, condition.Reach(Android));
 
@@ -93,7 +106,22 @@ namespace Saesentsessis.Rendering.Devices.Tests
 			Assert.IsFalse(fresh.Matches(desktop), "Desktops have API level 0.");
 		}
 
+		[Test]
+		public void Text_SpacesAroundAlternatives_Warn()
+		{
+			Assert.IsNotNull(new TextCondition(DeviceTextField.Vendor, "ARM | Qualcomm").Warning);
+			Assert.IsNull(new TextCondition(DeviceTextField.Vendor, "ARM|Qualcomm").Warning);
+			Assert.IsNull(new TextCondition(DeviceTextField.Renderer, "Intel(R) UHD Graphics *").Warning);
+		}
+
+		[Test]
+		public void AndroidApiLevel_LongNumbers_DoNotOverflow()
+		{
+			Assert.Greater(DeviceDescription.AndroidApiLevelOf("Android OS 99 / API-99999999999999 (x)"), 0);
+		}
+
 		[TestCase("Android OS 13 / API-33 (TKQ1.221114.001/V14.0.4.0.TKFEUXM)", 33)]
+		[TestCase("Android OS 14 / API-34", 34)]
 		[TestCase("Android OS 10 / API-29 (QP1A.190711.020/M919UVSGCTH1)", 29)]
 		[TestCase("Windows 10  (10.0.19045) 64bit", 0)]
 		[TestCase("API-", 0)]
@@ -115,6 +143,8 @@ namespace Saesentsessis.Rendering.Devices.Tests
 			Assert.AreEqual(SystemInfo.deviceModel, current.Model);
 			Assert.AreEqual(SystemInfo.graphicsShaderLevel, current.ShaderLevel);
 			Assert.AreEqual(SystemInfo.systemMemorySize, current.SystemMemoryMb);
+			Assert.AreEqual(SystemInfo.graphicsMemorySize, current.GraphicsMemoryMb);
+			Assert.AreEqual(DeviceDescription.AndroidApiLevelOf(SystemInfo.operatingSystem), current.AndroidApiLevel);
 		}
 	}
 }

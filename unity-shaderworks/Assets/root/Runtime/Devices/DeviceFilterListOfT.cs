@@ -24,7 +24,8 @@ namespace Saesentsessis.Rendering.Devices
 		[NonSerialized] private DeviceFilterMatch<TValue> _currentMatch;
 
 		/// <summary>
-		/// The rules, first match wins. Call <see cref="DeviceFilterList.ClearMatchCache"/> after changing them at runtime.
+		/// The rules, first match wins (indices are 0-based). Call <see cref="DeviceFilterList.ClearMatchCache"/> after
+		/// changing them from a script.
 		/// </summary>
 		public List<TRule> Rules => rules ??= new List<TRule>();
 
@@ -44,6 +45,12 @@ namespace Saesentsessis.Rendering.Devices
 				? new DeviceFilterMatch<TValue>(index, true, default)
 				: new DeviceFilterMatch<TValue>(index, false, rule.Value);
 		}
+
+		/// <summary>
+		/// Whether <paramref name="match"/> turns the owner's effect off in this process: a Deny rule matched and Deny
+		/// rules apply here (<see cref="DeviceFilterList.DenyApplies"/>: always in players).
+		/// </summary>
+		public bool IsDeniedHere(in DeviceFilterMatch<TValue> match) => match.Denied && DenyApplies;
 
 		/// <summary>
 		/// <see cref="Match"/> for this device (<see cref="DeviceDescription.Current"/>), cached: the device doesn't change
@@ -73,14 +80,19 @@ namespace Saesentsessis.Rendering.Devices
 		}
 
 		/// <summary>
-		/// Build time, for variant stripping: the values of every Use Value rule that can match a device of
-		/// <paramref name="apis"/> (empty: any API), in rule order, each once. <paramref name="fallsThrough"/> is true
-		/// when some device may match no rule, so the owner's default is reachable too; a rule that matches every such
-		/// device (only API conditions covering them all, or none) ends the walk. No values and no fall-through means
-		/// every device is denied.
+		/// Build time, for variant stripping: appends to <paramref name="values"/> the value of every Use Value rule that can
+		/// match a device of <paramref name="apis"/> (empty or null: any API), in rule order, each once (compared with the
+		/// default equality comparer, also against what <paramref name="values"/> already holds).
+		/// <paramref name="fallsThrough"/> is true when some device may match no rule, so the owner's default is reachable
+		/// too; a rule that matches every such device (only API conditions covering them all, or none) ends the walk. No
+		/// values and no fall-through means every device is denied.
 		/// </summary>
+		/// <exception cref="ArgumentNullException"><paramref name="values"/> is null.</exception>
 		public void CollectReachable(IReadOnlyList<GraphicsDeviceType> apis, List<TValue> values, out bool fallsThrough)
 		{
+			if (values == null)
+				throw new ArgumentNullException(nameof(values));
+
 			foreach (var rule in Rules)
 			{
 				if (rule == null)
@@ -90,7 +102,8 @@ namespace Saesentsessis.Rendering.Devices
 				if (reach == ConditionReach.Never)
 					continue;
 
-				if (rule.Action == DeviceRuleAction.UseValue && values.Contains(rule.Value) == false)
+				// Anything but Deny gives a value, as in Match (an unknown stored action included).
+				if (rule.Action != DeviceRuleAction.Deny && values.Contains(rule.Value) == false)
 					values.Add(rule.Value);
 
 				if (reach == ConditionReach.Always)
@@ -115,7 +128,29 @@ namespace Saesentsessis.Rendering.Devices
 			return rule == null ? DeviceRuleAction.UseValue : rule.Action;
 		}
 
-		public override void ClearMatchCache()
+		public override bool CollectErrors(List<string> errors)
+		{
+			var before = errors.Count;
+			for (var i = 0; i < Rules.Count; i++)
+			{
+				var rule = Rules[i];
+				if (rule == null || rule.Conditions == null)
+					continue;
+
+				for (var c = 0; c < rule.Conditions.Count; c++)
+				{
+					var condition = rule.Conditions[c];
+					if (condition == null)
+						errors.Add($"{DescribeRule(i)}, condition {c}: its class no longer exists, so the rule matches no device.");
+					else if (condition is TextCondition text && text.Error != null)
+						errors.Add($"{DescribeRule(i)}, condition {c}: {text.Error} The rule matches no device.");
+				}
+			}
+
+			return errors.Count > before;
+		}
+
+		protected override void ResetMatchCache()
 		{
 			_hasCurrentMatch = false;
 			_currentMatch = default;

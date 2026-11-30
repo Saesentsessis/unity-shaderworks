@@ -108,16 +108,17 @@ namespace Saesentsessis.Rendering.Devices
 		}
 
 		/// <summary>
-		/// The text in <paramref name="field"/> (null when unknown).
+		/// The text in <paramref name="field"/>; empty when it wasn't filled (a hand-built or <c>default</c> description),
+		/// so <c>*</c> still matches it.
 		/// </summary>
-		public string TextOf(DeviceTextField field) => field switch
+		public string TextOf(DeviceTextField field) => (field switch
 		{
 			DeviceTextField.Vendor => Vendor,
 			DeviceTextField.Renderer => Renderer,
 			DeviceTextField.Version => Version,
 			DeviceTextField.Model => Model,
 			_ => null
-		};
+		}) ?? string.Empty;
 
 		/// <summary>
 		/// The number in <paramref name="field"/> (0 when unknown).

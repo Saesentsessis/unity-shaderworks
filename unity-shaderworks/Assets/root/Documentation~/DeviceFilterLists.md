@@ -18,17 +18,21 @@ tells variant stripping which values a build's graphics APIs can reach.
   - **Deny:** the owner turns its effect off on the device (the value is ignored).
   - **Conditions:** all must hold; a rule without conditions matches every device.
 - **First match wins.** Put exceptions above the rule they except: "Adreno (TM) 640: Use Value" above "Adreno (TM)
-  6[0-9][0-9]: Deny" keeps the 640 drawing.
+  6[0-9][0-9]: Deny" keeps the 640 drawing. Rules are numbered from 0, in the inspector and in logs.
 - **Built-in conditions:**
   - `GraphicsApiCondition`: the device's API is one of a set (an empty set means every API).
   - `TextCondition`: a text field matches a wildcard pattern (below).
-  - `NumberCondition`: a number field compares to a value (`=`, `≠`, `<`, `≤`, `>`, `≥`). A range takes two
-    conditions in one rule.
+  - `NumberCondition`: a number field compares to a value (Equal, Not Equal, Less, Less Or Equal, Greater, Greater
+    Or Equal). A range takes two conditions in one rule. A new one starts as "Android API level ≥ 29": every
+    non-Android device reports 0, so "Android API level ≥ 1" means "Android only".
 - **Your own conditions:** a `[Serializable]` class implementing `IDeviceCondition`, with a public parameterless
-  constructor. Rules hold conditions by `[SerializeReference]`, and the inspector's Add Condition menu lists every such
-  class.
+  constructor, in an assembly players get. Rules hold conditions by `[SerializeReference]`, and the inspector's Add
+  Condition menu lists every such class (not those of Editor-only or test assemblies: players wouldn't have them).
+- **Your own rule classes:** derive them from `DeviceRule<TValue>` to keep the inspector's drawing and its Add Condition
+  menu; a rule that only implements `IDeviceRule<TValue>` gets Unity's default drawing.
 - **The device:** `DeviceDescription.Current` reads `SystemInfo` once per process. Build one by hand to test rules for
-  devices you don't have.
+  devices you don't have. It reads the real machine, not the Device Simulator's device. A text field Unity leaves
+  unfilled counts as empty text.
 
 ### Text patterns
 
@@ -38,12 +42,20 @@ Case-insensitive, matching the whole string:
 |---|---|
 | `*` | any run of characters, also none |
 | `?` | one character |
-| `[0-9]`, `[a-fx]` | one character of the class (ranges and single characters) |
-| `a\|b` | either alternative, each a whole pattern |
+| `[0-9]`, `[a-fx]` | one character of the class: single characters, and ranges of digits or of letters (`[A-z]` is `[a-z]`). `\` escapes inside it too (`[\]\-]`) |
+| `a\|b` | either alternative, each a whole pattern; none may be empty |
 | `\*` | the next character itself |
 
 Examples: `Adreno (TM) 6[0-9][0-9]`, `Mali-G5[0-9]|Mali-G5[0-9] M[CP]*`, `*v1.r3[0-9]p*` (a Mali driver), `samsung
-SM-A*`. A malformed pattern (an unclosed class, a reversed range) matches no device, and the inspector shows why.
+SM-A*`.
+
+A malformed pattern matches no device: an unclosed or empty class, a negated class (`[^3]`, `[!3]`: not supported, use a
+rule above instead), a reversed range or one mixing digits and letters, an empty alternative (`ARM|`), a trailing `\`.
+The inspector shows why, matching logs it once, and `CollectErrors` lists every such rule (for a build step or a test).
+
+> [!WARNING]
+> Spaces around `|` are part of the alternatives: `ARM | Qualcomm` matches neither `ARM` nor `Qualcomm`. The inspector
+> warns about it.
 
 > [!NOTE]
 > Numbers with ranges (Adreno 6xx and up, Android API 29 and up) are often clearer as a `NumberCondition` on the
@@ -53,8 +65,13 @@ SM-A*`. A malformed pattern (an unclosed class, a reversed range) matches no dev
 
 Deny rules apply in players only. A broad rule ("Intel: Deny" for weak laptops) would otherwise turn the effect off on
 the machine authoring it. The list's inspector says whether this machine's GPU is denied, and **Apply Deny In
-Editor** (stored per machine, never in the asset) previews it. Read `DeviceFilterList.DenyApplies` in your code:
-always true in players, the toggle in the Editor.
+Editor** previews it. The toggle is never in the asset: an asset keeps it in the project's user settings
+(`UserSettings/`, per machine and project), a list made in memory only for its lifetime. In your code,
+`IsDeniedHere(match)` (or `DenyApplies`) tells whether a Deny turns the effect off: always in players, the toggle in the
+Editor.
+
+Lists raise `Changed` after inspector edits, `ClearMatchCache()` and the toggle, so an owner that resolved a list once
+can resolve it again.
 
 ## Example: a list for a setting
 
@@ -90,7 +107,7 @@ public sealed class Glow : MonoBehaviour
         if (deviceFilter != null)
         {
             var match = deviceFilter.MatchCurrent();
-            if (match.Denied && deviceFilter.DenyApplies)
+            if (deviceFilter.IsDeniedHere(match))
             {
                 Debug.Log($"Glow is off on this device: {deviceFilter.DescribeRule(match.Index)}.");
                 enabled = false;
@@ -107,7 +124,7 @@ public sealed class Glow : MonoBehaviour
 ```
 
 A device that matches a Deny rule in the Editor without Apply Deny In Editor gets `match.Denied` true and
-`DenyApplies` false: the effect keeps its own default there.
+`IsDeniedHere(match)` false: the effect keeps its own default there.
 
 ## Example: rules from code and tests
 
@@ -134,7 +151,7 @@ After changing a list's rules from a script at runtime, call `ClearMatchCache()`
 ## Example: stripping what a build can't reach
 
 At build time only a device's graphics API is known. `CollectReachable` walks the rules for a set of APIs (those of
-one shader compiler platform, for example) and returns the values some device of them may get:
+one shader compiler platform, for example) and appends to a list the values some device of them may get, each once:
 
 ```csharp
 var values = new List<GlowQuality>();
@@ -162,22 +179,25 @@ if (fallsThrough)
 
 | Member | Description |
 |---|---|
-| `Rules` | The rules, first match wins (`List<TRule>`). |
+| `Rules` | The rules, first match wins (`List<TRule>`, indices from 0). |
 | `Match(in DeviceDescription)` | The first matching rule as a `DeviceFilterMatch<TValue>`. |
 | `MatchCurrent()` | `Match` for this device, cached for the process. |
-| `ClearMatchCache()` | Forgets the cached match (after changing rules at runtime; inspector edits clear it). |
-| `CollectReachable(apis, values, out fallsThrough)` | Build time: the values devices of `apis` can get, and whether some may match no rule. |
+| `IsDeniedHere(in match)` | Whether the match turns the effect off here: a Deny rule matched and `DenyApplies`. |
+| `ClearMatchCache()` | Forgets the cached match and raises `Changed` (after changing rules from a script; inspector edits do it). |
+| `Changed` | Raised after inspector edits, `ClearMatchCache()` and Apply Deny In Editor changes. |
+| `CollectReachable(apis, values, out fallsThrough)` | Build time: appends the values devices of `apis` (empty or null: any API) can get, each once, and tells whether some may match no rule. |
+| `CollectErrors(errors)` | Lists the rules that can't work as written (a malformed pattern, a missing condition class); returns whether there were any. |
 | `MatchIndex(in DeviceDescription)` | The first matching rule's index, or -1. |
 | `RuleCount`, `RuleNameAt(i)`, `RuleActionAt(i)` | The rules without their value type (inspectors, logs). |
 | `DescribeRule(i)` | "rule 3 'Adreno 3xx' of List Name", for logs. |
 | `DenyApplies` | Whether Deny rules turn effects off here: always in players, Apply Deny In Editor in the Editor. |
-| `ApplyDenyInEditor` | Editor only, per machine: preview Deny rules in the Editor. |
+| `ApplyDenyInEditor` | Editor only: preview Deny rules in the Editor (an asset's in the project's user settings). |
 
 ### `DeviceFilterMatch<TValue>`
 
 | Member | Description |
 |---|---|
-| `Index` | The matching rule's index; -1 when none matched. |
+| `Index` | The matching rule's index; -1 when none matched (also for `default`). |
 | `Matched` | A rule matched. |
 | `Denied` | The matching rule is a Deny rule. |
 | `HasValue`, `Value` | A Use Value rule matched, and its value. |
@@ -200,7 +220,7 @@ if (fallsThrough)
 |---|---|
 | `IDeviceCondition` | `Matches(in DeviceDescription)` and `Reach(apis)` (`ConditionReach`: `Never`, `Maybe`, `Always`). |
 | `GraphicsApiCondition(apis)` | The device's API is one of `Apis` (empty: every API). The only condition a build can decide. |
-| `TextCondition(field, pattern)` | `DeviceTextField`: `Vendor`, `Renderer` (the GPU name), `Version` (API and driver), `Model`. `Error` says what's wrong with a malformed pattern. |
+| `TextCondition(field, pattern)` | `DeviceTextField`: `Vendor`, `Renderer` (the GPU name), `Version` (API and driver), `Model`. `Error` says what's wrong with a malformed pattern, `Warning` flags spaces around `|`. |
 | `NumberCondition(field, comparison, value)` | `DeviceNumberField`: `AndroidApiLevel`, `ShaderLevel`, `GraphicsMemoryMb`, `SystemMemoryMb`; `NumberComparison`: `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`, `GreaterOrEqual`. |
 
 ### `DeviceDescription`
