@@ -16,7 +16,7 @@
         "Graphics Buffers",
         "Rendering"
     ],
-    "version": "0.2.0",
+    "version": "0.2.1",
     "unity": "2022.3",
     "description": "Shader and GPU tools for Unity. Shader variant stripping driven by keyword schemas, per graphics API: Automatic and Custom modes with per-target overrides, excluded combinations, a variant count preview and build reports. Runtime helpers for job-filled graphics buffers, buffer rings, constant buffer windows and device capabilities.",
     "dependencies": {

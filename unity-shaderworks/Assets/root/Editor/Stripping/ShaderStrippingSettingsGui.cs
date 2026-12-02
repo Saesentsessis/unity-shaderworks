@@ -733,7 +733,7 @@ namespace Saesentsessis.Shaders.Stripping
 			}
 			else if (preview.KeepEverythingReason != null)
 			{
-				text = $"{title}: keeps all {preview.Counts.Variants} variants ({preview.KeepEverythingReason}).";
+				text = $"{title}: keeps all {preview.Counts.Variants} variants ({preview.KeepEverythingReason})." + StageLine(preview, false);
 				type = MessageType.Warning;
 			}
 			else if (preview.StripsEverything)
@@ -744,7 +744,7 @@ namespace Saesentsessis.Shaders.Stripping
 			}
 			else
 			{
-				text = $"{title}: keeps {preview.Counts.Kept} of {preview.Counts.Variants} variants (per stage).";
+				text = $"{title}: keeps {preview.Counts.Kept} of {preview.Counts.Variants} variants." + StageLine(preview, true);
 				if (preview.SourceNames.Count > 0)
 					text += "\nFor: " + string.Join(", ", preview.SourceNames);
 
@@ -753,6 +753,31 @@ namespace Saesentsessis.Shaders.Stripping
 			}
 
 			EditorGUILayout.HelpBox(text, type);
+		}
+
+		/// <summary>
+		/// The preview's line per stage ("Per stage: vertex keeps 2 of 2, fragment keeps 3 of 6."), or empty.
+		/// </summary>
+		private static string StageLine(StrippingPreview preview, bool kept)
+		{
+			if (preview.StageCounts.Count == 0)
+				return string.Empty;
+
+			var line = new System.Text.StringBuilder("\nPer stage: ");
+			for (var i = 0; i < preview.StageCounts.Count; i++)
+			{
+				var stage = preview.StageCounts[i];
+				if (i > 0)
+					line.Append(", ");
+
+				line.Append(stage.Stage.ToString().ToLowerInvariant());
+				if (kept)
+					line.Append(" keeps ").Append(stage.Counts.Kept).Append(" of");
+
+				line.Append(' ').Append(stage.Counts.Variants);
+			}
+
+			return line.Append('.').ToString();
 		}
 
 		private bool Foldout(string key, string label)
