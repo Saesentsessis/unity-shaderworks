@@ -446,6 +446,22 @@ A preview counts every pass's keyword combinations against the same rules a buil
 
 `KeepEverythingReason`, `StripsEverything` and `Error` say when it isn't a plain count.
 
+`Counts` has one variant per combination of a pass's keywords. `StageCounts` counts each stage the passes have (vertex,
+fragment, then geometry, hull and domain) over the keywords that stage declares: a group declared with
+`multi_compile_fragment` multiplies the fragment stage's count and not the vertex stage's, as in a build, which compiles
+and strips every stage on its own. The settings page shows them as a "Per stage" line.
+
+```csharp
+foreach (var stage in preview.StageCounts)
+    Debug.Log($"{stage.Stage}: {stage.Counts.Kept} of {stage.Counts.Variants} kept");
+```
+
+> [!NOTE]
+> **Stage-specific keywords depend on the graphics API.** Each stage counts what Unity declares for it on the platform.
+> On Direct3D a `multi_compile_fragment` group stays out of the vertex stage. On Vulkan and OpenGL ES 3 (Unity 2022.3)
+> the vertex stage declares it too, so only the fragment stage's count drops there; a `multi_compile_vertex` group
+> still stays out of the fragment stage. Preview one platform to see its own numbers.
+
 > [!NOTE]
 > **Previews multiply by passes and graphics APIs.** The settings page counts every pass once per graphics API of the
 > active build target (an Android target with Vulkan and OpenGL ES 3 counts twice), on Layout after a change.
@@ -475,5 +491,6 @@ A preview counts every pass's keyword combinations against the same rules a buil
 | `ExcludedCombination`        | Picked values per group: `GetValue`, `SetValue`, `TryGetPattern`.                                                                                                                    |
 | `StrippingMode`              | `Automatic`, `Custom`.                                                                                                                                                               |
 | `ShaderStrippingSettingsGui` | `Draw(owner, settings, source)` (returns whether anything changed), `MarkPreviewStale()`.                                                                                             |
-| `StrippingPreview`           | `Create(source, settings, mode, schema, target)`; `Counts`, `SourceNames`, `KeptValues`, `KeepEverythingReason`, `StripsEverything`, `Error`.                                          |
+| `StrippingPreview`           | `Create(source, settings, mode, schema, target)`; `Counts`, `StageCounts`, `SourceNames`, `KeptValues`, `KeepEverythingReason`, `StripsEverything`, `Error`.                           |
+| `StageVariantCounts`         | `Stage`, `Counts`.                                                                                                                                                                   |
 | `VariantCounts`              | `Variants`, `Kept`, `Unrecognized`.                                                                                                                                                  |

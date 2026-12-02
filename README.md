@@ -29,8 +29,9 @@ settings, and what its features use), and the stripper only ever touches the sha
   values.
 - **Excluded combinations** apply in both modes and on every platform: every variant with all of an entry's picked
   values is stripped.
-- **Preview**: how many variants a build keeps, per shader compiler platform, without building: for the active target,
-  or the shown Custom tab's target (Burst jobs count them: small passes one by one, large ones from their patterns).
+- **Preview**: how many variants a build keeps, per shader compiler platform and per shader stage (a
+  `multi_compile_fragment` group multiplies only the fragment stage), without building: for the active target, or the
+  shown Custom tab's target (Burst jobs count them: small passes one by one, large ones from their patterns).
 - **Logs and reports**: one summary line per shader per build, and a JSON report per source in
   `Logs/ShaderStripping/<source id>.json`, with each platform's rules.
 - Settings (`ShaderStrippingSettings`) are serializable and drawn by `ShaderStrippingSettingsGui`, so a package can
@@ -82,7 +83,7 @@ Guide and examples: [GPU Capabilities](https://github.com/Saesentsessis/unity-sh
 | `IShaderStrippingSource` | What a package implements: its shaders' keyword schemas, its settings, and the variants its features use per graphics API. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md) |
 | `ShaderKeywordSchema` | One shader's keyword groups and values, with stable ids and former ids for renames. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#2-the-schema) |
 | `ShaderStrippingSettings` | The package's stripping settings: mode, Custom selections per target and graphics API, exclusions, logs and reports. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#custom-mode) |
-| `ShaderStrippingSettingsGui` | Draws the settings on the package's own Project Settings page, with a preview per shader compiler platform. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#6-the-project-settings-page) |
+| `ShaderStrippingSettingsGui` | Draws the settings on the package's own Project Settings page, with a preview per shader compiler platform and stage. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#6-the-project-settings-page) |
 | `GraphicsBufferWriter` | One graphics buffer plus the job writing into its locked region; unlocks only after the job completes. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md) |
 | `GraphicsBufferRing` | A rotation of buffers, one written per frame, so the CPU never writes what the GPU is reading. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-per-frame-data-from-a-job) |
 | `DirtyRange` | The changed elements of a buffer as one interval, for a single `SetData`. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-uploading-changed-elements) |
@@ -111,7 +112,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.saesentsessis.unity-shaderworks": "0.2.0"
+    "com.saesentsessis.unity-shaderworks": "0.2.1"
   },
   "scopedRegistries": [
     {
@@ -128,7 +129,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 ### Method 2: Unity package installer
 
 1. Download the latest `.unitypackage` from [GitHub Releases page](https://github.com/Saesentsessis/unity-shaderworks/releases).
-   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.2.0/ShaderWorks-Installer.unitypackage)
+   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.2.1/ShaderWorks-Installer.unitypackage)
 2. Import the downloaded package into your Unity project.
 3. The installer will automatically configure OpenUPM in your `manifest.json` file and install the package dependencies.
 
@@ -144,7 +145,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 You can specify exact release version of this package like this:
 
 ```
-https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.2.0
+https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.2.1
 ```
 
 ## Used by

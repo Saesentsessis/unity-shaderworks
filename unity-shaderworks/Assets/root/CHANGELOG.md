@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.1] - 2026-12-02
+
+### Added
+
+- **Preview per stage:** `StrippingPreview.StageCounts` counts each shader stage (vertex, fragment, then geometry, hull
+  and domain where a pass has them) over the keywords that stage declares, so groups declared with
+  `multi_compile_fragment` / `_vertex` multiply only their stage. `StageVariantCounts` (`Stage`, `Counts`). The settings
+  page shows a line per stage under each preview. `Counts` is unchanged: one per combination of a pass's keywords.
+  Per platform it shows what Unity declares there: on Vulkan and OpenGL ES 3 (2022.3) the vertex stage also declares
+  fragment-only groups.
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

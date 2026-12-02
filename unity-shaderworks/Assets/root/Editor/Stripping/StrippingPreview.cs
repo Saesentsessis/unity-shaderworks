@@ -11,7 +11,8 @@ namespace Saesentsessis.Shaders.Stripping
 	/// <summary>
 	/// What a build for a target would keep of one schema's shader, without building: every pass's variants counted
 	/// against the rules (Burst jobs: enumerated for small passes, counted from the patterns for large ones; see
-	/// <see cref="PassVariantCounter"/>).
+	/// <see cref="PassVariantCounter"/>), over the pass's keywords (<see cref="Counts"/>) and over each stage's own
+	/// (<see cref="StageCounts"/>: a keyword declared for one stage only doesn't multiply the other).
 	/// </summary>
 #if UNITY_6000_5_OR_NEWER
 	// Immutable: the stages a per-platform preview reads keywords from.
@@ -20,7 +21,8 @@ namespace Saesentsessis.Shaders.Stripping
 	public sealed class StrippingPreview
 	{
 		/// <summary>
-		/// The stages whose keywords a per-platform preview reads (a stage the pass lacks declares none).
+		/// The stages a preview reads keywords from (a stage the pass lacks declares none), in <see cref="StageCounts"/>'
+		/// order.
 		/// </summary>
 		private static readonly ShaderType[] Stages =
 			{ ShaderType.Vertex, ShaderType.Fragment, ShaderType.Geometry, ShaderType.Hull, ShaderType.Domain };
@@ -57,10 +59,13 @@ namespace Saesentsessis.Shaders.Stripping
 			var rules = StrippingRules.Create(source, settings, mode, schema, context, shader);
 
 			if (shader == null)
-				return new StrippingPreview(schema, context, rules, default, $"shader '{schema.ShaderName}' wasn't found");
+			{
+				return new StrippingPreview(schema, context, rules, default, System.Array.Empty<StageVariantCounts>(),
+					$"shader '{schema.ShaderName}' wasn't found");
+			}
 
-			var counts = CountPasses(shader, schema, rules, context, limits, out var uncounted);
-			return new StrippingPreview(schema, context, rules, counts, uncounted);
+			var counts = CountPasses(shader, schema, rules, context, limits, out var stageCounts, out var uncounted);
+			return new StrippingPreview(schema, context, rules, counts, stageCounts, uncounted);
 		}
 
 		/// <summary>
@@ -72,16 +77,20 @@ namespace Saesentsessis.Shaders.Stripping
 			=> StrippingRules.Create(source, settings, mode, schema, context, Shader.Find(schema.ShaderName)).KeptValues;
 
 		/// <summary>
-		/// Every pass's variants and kept ones; <paramref name="uncounted"/> names the first pass too large to count what
+		/// Every pass's variants and kept ones, over the pass's keywords and per stage it has (<paramref name="stageCounts"/>,
+		/// stages no pass has left out); <paramref name="uncounted"/> names the first pass (or stage) too large to count what
 		/// is kept (its variants are still summed), or is null.
 		/// </summary>
 		private static VariantCounts CountPasses(Shader shader, ShaderKeywordSchema schema, StrippingRules rules,
-			StrippingContext context, in CountLimits limits, out string uncounted)
+			StrippingContext context, in CountLimits limits, out StageVariantCounts[] stageCounts, out string uncounted)
 		{
 			var counts = default(VariantCounts);
+			var perStage = new VariantCounts[Stages.Length];
+			var stagePresent = new bool[Stages.Length];
 			uncounted = null;
 			var groups = new List<int2>();
 			var keep = new NativeArray<VariantBits>(rules.Keep, Allocator.TempJob);
+			var shaderData = ShaderUtil.GetShaderData(shader);
 
 			try
 			{
@@ -89,28 +98,19 @@ namespace Saesentsessis.Shaders.Stripping
 				for (var pass = 0; pass < shader.GetPassCountInSubshader(subshader); pass++)
 				{
 					var passId = new PassIdentifier((uint)subshader, (uint)pass);
-					var names = PassKeywordNames(shader, passId, context.CompilerPlatform);
+					var where = $"subshader {subshader}, pass {pass}";
+					counts += CountLayout(schema, rules, PassKeywordNames(shader, passId, context.CompilerPlatform), keep, groups,
+						limits, where, ref uncounted);
 
-					var layout = PassLayout.Create(schema, names);
-					layout.ApplyExclusions(rules.Exclusions);
-					layout.GetDeclaredGroups(groups);
-
-					var declared = new NativeArray<int2>(groups.Count, Allocator.TempJob);
-					var exclusions = new NativeArray<VariantBits>(layout.Exclusions, Allocator.TempJob);
-					try
+					var passData = shaderData.GetSerializedSubshader(subshader).GetPass(pass);
+					for (var s = 0; s < Stages.Length; s++)
 					{
-						for (var g = 0; g < groups.Count; g++)
-							declared[g] = groups[g];
+						if (passData.HasShaderStage(Stages[s]) == false)
+							continue;
 
-						if (PassVariantCounter.Count(declared, keep, exclusions, limits, out var passCounts) == CountMethod.Uncounted)
-							uncounted ??= $"subshader {subshader}, pass {pass} has too many variants to count what is kept ({passCounts.Variants})";
-
-						counts += passCounts;
-					}
-					finally
-					{
-						declared.Dispose();
-						exclusions.Dispose();
+						stagePresent[s] = true;
+						perStage[s] += CountLayout(schema, rules, StageKeywordNames(shader, passId, Stages[s], context.CompilerPlatform),
+							keep, groups, limits, $"{where}, {Stages[s]} stage", ref uncounted);
 					}
 				}
 			}
@@ -119,7 +119,45 @@ namespace Saesentsessis.Shaders.Stripping
 				keep.Dispose();
 			}
 
+			var present = new List<StageVariantCounts>(Stages.Length);
+			for (var s = 0; s < Stages.Length; s++)
+			{
+				if (stagePresent[s])
+					present.Add(new StageVariantCounts(Stages[s], perStage[s]));
+			}
+
+			stageCounts = present.ToArray();
 			return counts;
+		}
+
+		/// <summary>
+		/// One pass's (or stage's) variants and kept ones for the keywords it declares; sets <paramref name="uncounted"/>
+		/// (when still null) if it is too large to count what is kept.
+		/// </summary>
+		private static VariantCounts CountLayout(ShaderKeywordSchema schema, StrippingRules rules, ICollection<string> keywords,
+			NativeArray<VariantBits> keep, List<int2> groups, in CountLimits limits, string where, ref string uncounted)
+		{
+			var layout = PassLayout.Create(schema, keywords);
+			layout.ApplyExclusions(rules.Exclusions);
+			layout.GetDeclaredGroups(groups);
+
+			var declared = new NativeArray<int2>(groups.Count, Allocator.TempJob);
+			var exclusions = new NativeArray<VariantBits>(layout.Exclusions, Allocator.TempJob);
+			try
+			{
+				for (var g = 0; g < groups.Count; g++)
+					declared[g] = groups[g];
+
+				if (PassVariantCounter.Count(declared, keep, exclusions, limits, out var counts) == CountMethod.Uncounted)
+					uncounted ??= $"{where} has too many variants to count what is kept ({counts.Variants})";
+
+				return counts;
+			}
+			finally
+			{
+				declared.Dispose();
+				exclusions.Dispose();
+			}
 		}
 
 		/// <summary>
@@ -145,15 +183,32 @@ namespace Saesentsessis.Shaders.Stripping
 			return names;
 		}
 
+		/// <summary>
+		/// The keywords one stage of a pass declares (on one platform, or on any).
+		/// </summary>
+		private static HashSet<string> StageKeywordNames(Shader shader, PassIdentifier pass, ShaderType stage,
+			ShaderCompilerPlatform platform)
+		{
+			var names = new HashSet<string>(System.StringComparer.Ordinal);
+			var keywords = platform == ShaderCompilerPlatform.None
+				? ShaderUtil.GetPassKeywords(shader, pass, stage)
+				: ShaderUtil.GetPassKeywords(shader, pass, stage, platform);
+			foreach (var keyword in keywords)
+				names.Add(keyword.name);
+
+			return names;
+		}
+
 		private readonly StrippingRules _rules;
 
 		private StrippingPreview(ShaderKeywordSchema schema, StrippingContext context, StrippingRules rules, VariantCounts counts,
-			string error)
+			StageVariantCounts[] stageCounts, string error)
 		{
 			Schema = schema;
 			Context = context;
 			_rules = rules;
 			Counts = counts;
+			StageCounts = stageCounts;
 			Error = error;
 		}
 
@@ -165,9 +220,17 @@ namespace Saesentsessis.Shaders.Stripping
 		public StrippingContext Context { get; }
 
 		/// <summary>
-		/// Variants over every pass (one per keyword combination; stages and graphics APIs multiply both numbers alike).
+		/// Variants over every pass: one per combination of the pass's keywords, whichever stage declares them (each stage
+		/// compiles at most this many; graphics APIs multiply both numbers alike).
 		/// </summary>
 		public VariantCounts Counts { get; }
+
+		/// <summary>
+		/// Variants per stage (vertex, fragment, then geometry, hull and domain where some pass has them), over every pass
+		/// that has the stage: each counts only the keywords its stage declares, so a <c>multi_compile_fragment</c> group
+		/// multiplies the fragment stage's count and not the vertex stage's. What a build compiles per stage.
+		/// </summary>
+		public IReadOnlyList<StageVariantCounts> StageCounts { get; }
 
 		/// <summary>
 		/// Why the preview couldn't be computed, or null.
