@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.2] - 2026-12-31
+
+### Fixed
+
+- **Changed stripping settings had no effect on incremental player builds:** Unity reused the last build's data, so the
+  player kept its old variants (a variant newly kept in Custom mode was still missing) until something else in the player
+  changed or a clean build was made. A player build after a change of stripping settings, listed shader variant
+  collections, schemas or package versions now packs its data and strips again. Builds without such a change stay
+  incremental; scripts-only builds never repack.
+
+### Changed
+
+- The package now names its exact minimum Unity version, 2022.3.20f1 (`unityRelease` in `package.json`).
+
 ## [0.2.1] - 2026-12-02
 
 ### Added

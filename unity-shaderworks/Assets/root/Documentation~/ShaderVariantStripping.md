@@ -160,12 +160,12 @@ namespace Example.Glow.Editor
 ```
 
 The settings are plain serializable data: mode, Automatic options, Custom selections, exclusions, and the log and
-report toggles. They are read once per build.
+report toggles. Each build reads them.
 
 ### 4. The source
 
 `IShaderStrippingSource` connects the schemas, the settings and the features. The stripper finds every implementation
-with a public parameterless constructor and creates one per build.
+with a public parameterless constructor and creates its own instances for each build.
 
 ```csharp
 using System.Collections.Generic;
@@ -363,6 +363,22 @@ Warnings, each logged once per build:
 - a platform where every variant is kept, and why;
 - a pass, stage and platform where every variant was stripped, unless nothing draws with the shader there;
 - an error while stripping a snippet (its variants are then kept as they are).
+
+**Incremental builds.** Unity reuses the last player build's data while nothing in it changed, and then strips nothing: no
+line, no report, the same variants as before. Settings in `ProjectSettings/` don't count as a change for Unity, so
+ShaderWorks watches them. After a change of any package's stripping settings, of a listed shader variant collection, of a
+schema or of a package's version, the next player build packs its data again and strips again:
+
+```
+[Shader Stripping] The stripping settings changed since the last build: Unity packs the player's data again.
+```
+
+Compiled shaders still come from Unity's shader cache. The first build after installing ShaderWorks 0.2.2 packs its data
+again too.
+
+> [!NOTE]
+> **Asset bundles are not covered.** After changing stripping settings, rebuild bundles that contain the shaders yourself
+> (`BuildAssetBundleOptions.ForceRebuildAssetBundle`, or a clean Addressables build).
 
 ## Custom mode
 
