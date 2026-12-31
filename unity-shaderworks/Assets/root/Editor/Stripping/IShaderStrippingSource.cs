@@ -7,7 +7,7 @@ namespace Saesentsessis.Shaders.Stripping
 	/// </summary>
 	/// <remarks>
 	/// Implement it in a package's editor assembly with a public parameterless constructor; the stripper finds every
-	/// implementation (<c>TypeCache</c>) and creates one instance per build. Only the shaders of its
+	/// implementation (<c>TypeCache</c>) and creates its own instances for each build. Only the shaders of its
 	/// <see cref="Schemas"/> are ever touched.
 	/// </remarks>
 	public interface IShaderStrippingSource
@@ -25,7 +25,7 @@ namespace Saesentsessis.Shaders.Stripping
 		IReadOnlyList<ShaderKeywordSchema> Schemas { get; }
 
 		/// <summary>
-		/// The package's current settings, read once per build.
+		/// The package's current settings, read by each build.
 		/// </summary>
 		ShaderStrippingSettings Settings { get; }
 

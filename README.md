@@ -112,7 +112,7 @@ Guide and examples: [Device Filter Lists](https://github.com/Saesentsessis/unity
 
 ## Requirements
 
-- Unity **2022.3** or newer
+- Unity **2022.3.20f1** or newer
 - [`com.unity.burst`](https://docs.unity3d.com/Packages/com.unity.burst@latest) **1.8.25** or newer
 - [`com.unity.collections`](https://docs.unity3d.com/Packages/com.unity.collections@latest) **2.6.2** or newer
 - [`com.unity.mathematics`](https://docs.unity3d.com/Packages/com.unity.mathematics@latest) **1.3.3** or newer
@@ -132,7 +132,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.saesentsessis.unity-shaderworks": "0.2.1"
+    "com.saesentsessis.unity-shaderworks": "0.2.2"
   },
   "scopedRegistries": [
     {
@@ -149,7 +149,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 ### Method 2: Unity package installer
 
 1. Download the latest `.unitypackage` from [GitHub Releases page](https://github.com/Saesentsessis/unity-shaderworks/releases).
-   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.2.1/ShaderWorks-Installer.unitypackage)
+   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.2.2/ShaderWorks-Installer.unitypackage)
 2. Import the downloaded package into your Unity project.
 3. The installer will automatically configure OpenUPM in your `manifest.json` file and install the package dependencies.
 
@@ -165,7 +165,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 You can specify exact release version of this package like this:
 
 ```
-https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.2.1
+https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.2.2
 ```
 
 ## Used by
