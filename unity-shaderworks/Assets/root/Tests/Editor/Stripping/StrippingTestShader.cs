@@ -2,7 +2,8 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 {
 	/// <summary>
 	/// The schema of <c>Shaders/StrippingTest.shader</c>: group <c>type</c> (none, A, B) in the first pass, group
-	/// <c>soft</c> (off, on) in both.
+	/// <c>soft</c> (off, on) in both; and of <c>Shaders/StageStrippingTest.shader</c> (<see cref="StageSchema"/>): one pass,
+	/// <c>type</c> declared for the fragment stage only, <c>soft</c> for the vertex stage only.
 	/// </summary>
 #if UNITY_6000_5_OR_NEWER
 	// Immutable: test data.
@@ -25,5 +26,10 @@ namespace Saesentsessis.Shaders.Stripping.Tests
 		public static readonly KeywordGroup Soft = new("soft", "Soft", new[] { KeywordValue.None("Off"), KeywordValue.Of("_TEST_SOFT", "On") });
 
 		public static readonly ShaderKeywordSchema Schema = new("strippingTest", Name, "Stripping Test", new[] { Type, Soft });
+
+		public const string StageName = "Hidden/ShaderWorksTests/StageStripping";
+
+		public static readonly ShaderKeywordSchema StageSchema = new("stageStrippingTest", StageName, "Stage Stripping Test",
+			new[] { Type, Soft });
 	}
 }

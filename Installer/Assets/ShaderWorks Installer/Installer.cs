@@ -16,7 +16,7 @@ namespace Saesentsessis.Shaders.Installer
     public static partial class Installer
     {
         public const string PackageId = "com.saesentsessis.unity-shaderworks";
-        public const string Version = "0.2.0";
+        public const string Version = "0.2.1";
 
         static Installer()
         {
