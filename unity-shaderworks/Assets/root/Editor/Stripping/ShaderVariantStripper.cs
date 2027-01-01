@@ -8,7 +8,8 @@ namespace Saesentsessis.Shaders.Stripping
 {
 	/// <summary>
 	/// The build's hook: strips the variants of every shader an <see cref="IShaderStrippingSource"/> describes, after the
-	/// render pipeline's own stripping (so the logged totals are what actually ships). Other shaders are never touched.
+	/// render pipeline's own stripping (so the logged totals are what actually ships). Other shaders are never touched,
+	/// except for their BatchRendererGroup variants if the user turned that on (<see cref="BatchRendererGroupVariantBuild"/>).
 	/// </summary>
 	internal sealed class ShaderVariantStripper : IPreprocessShaders, IPreprocessBuildWithReport, IPostprocessBuildWithReport
 	{
@@ -29,6 +30,7 @@ namespace Saesentsessis.Shaders.Stripping
 			if (shader == null || data == null || data.Count == 0)
 				return;
 
+			BatchRendererGroupVariantBuild.Current?.Process(shader, data);
 			StrippingSession.For(data[0].buildTarget).Process(shader, snippet, data);
 		}
 	}

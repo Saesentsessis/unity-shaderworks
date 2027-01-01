@@ -41,10 +41,10 @@ namespace Saesentsessis.Rendering.Devices.Editor
 					return s_selectable;
 
 				var apis = new List<GraphicsDeviceType>();
-				foreach (var field in typeof(GraphicsDeviceType).GetFields(BindingFlags.Public | BindingFlags.Static))
+				foreach (var member in typeof(GraphicsDeviceType).GetFields(BindingFlags.Public | BindingFlags.Static))
 				{
-					var api = (GraphicsDeviceType)field.GetValue(null);
-					if (api != GraphicsDeviceType.Null && field.IsDefined(typeof(ObsoleteAttribute), false) == false
+					var api = (GraphicsDeviceType)member.GetValue(null);
+					if (api != GraphicsDeviceType.Null && member.IsDefined(typeof(ObsoleteAttribute), false) == false
 					                                   && apis.Contains(api) == false)
 						apis.Add(api);
 				}

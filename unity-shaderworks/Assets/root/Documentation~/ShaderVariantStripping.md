@@ -6,7 +6,8 @@ A framework that lets a package strip its own shaders' variants from player buil
 keywords as **schemas**, reports what its features use through an **`IShaderStrippingSource`**, and stores a
 **`ShaderStrippingSettings`** that its users edit on a Project Settings page drawn by **`ShaderStrippingSettingsGui`**.
 The stripper does the rest: it runs in every player and asset bundle build, after the render pipeline's own stripping,
-and only ever touches the shaders of the schemas a source describes.
+and only ever touches the shaders of the schemas a source describes. There is one exception, which a project has to turn
+on: [BatchRendererGroup variants](BatchRendererGroupVariants.md), chosen per shader for the whole project.
 
 ## Overview
 
@@ -485,6 +486,8 @@ foreach (var stage in preview.StageCounts)
 ## Limits
 
 - Stripping only affects player and asset bundle builds; the Editor always has every variant.
+- Variants that Unity strips itself never reach the stripper. For `DOTS_INSTANCING_ON` see
+  [BatchRendererGroup Variants](BatchRendererGroupVariants.md).
 - A script that switches a keyword at runtime to a stripped variant gets Unity's own behaviour (the nearest variant,
   or the error shader with strict matching). Keep such variants with Custom mode, an Automatic pattern or a shader
   variant collection.
@@ -496,6 +499,7 @@ foreach (var stage in preview.StageCounts)
 | Type                         | Description                                                                                                                                                                          |
 |------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `IShaderStrippingSource`     | What a package implements: `Id`, `DisplayName`, `Schemas`, `Settings`, `CollectAutomaticPatterns(context, schema, patterns, sourceNames)`.                                           |
+| `IBatchRendererGroupVariantSource` | How a package asks for the BatchRendererGroup variants of its shaders: [BatchRendererGroup Variants](BatchRendererGroupVariants.md#for-package-authors). |
 | `ShaderKeywordSchema`        | One shader's keyword groups, with id, shader name, display name and former ids; `AllValues`, `WithValue`, `WithValues`, `WithKeyword`, `FromKeywords`, `GetValues`, `TryFindKeyword`. |
 | `KeywordGroup`               | One `multi_compile` / `shader_feature` line: id, display name, values (at most 64), former ids.                                                                                     |
 | `KeywordValue`               | One value of a group: `Of(keyword, displayName, formerKeywords)` or `None(displayName)` for `_`.                                                                                      |

@@ -43,8 +43,9 @@ namespace Saesentsessis.Rendering.Devices
 
 		public DeviceTextField Field
 		{
-			get => field;
-			set => field = value;
+			// "field" alone is a keyword in here since C# 14 (Unity 7000).
+			get => this.field;
+			set => this.field = value;
 		}
 
 		public string Pattern

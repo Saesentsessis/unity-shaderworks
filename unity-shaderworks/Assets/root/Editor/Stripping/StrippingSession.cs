@@ -26,8 +26,8 @@ namespace Saesentsessis.Shaders.Stripping
 #endif
 	internal sealed class StrippingSession : IStrippingLog
 	{
-		private const string LogPrefix = "[Shader Stripping] ";
-		private const string ReportDirectory = "Logs/ShaderStripping";
+		public const string LogPrefix = "[Shader Stripping] ";
+		public const string ReportDirectory = "Logs/ShaderStripping";
 
 		private static StrippingSession _current;
 
@@ -64,32 +64,7 @@ namespace Saesentsessis.Shaders.Stripping
 		/// skipped.
 		/// </summary>
 		public static List<IShaderStrippingSource> CreateSources()
-		{
-			var types = new List<Type>();
-			foreach (var type in TypeCache.GetTypesDerivedFrom<IShaderStrippingSource>())
-			{
-				if (type.IsAbstract == false && type.IsInterface == false && type.ContainsGenericParameters == false
-				    && type.GetConstructor(Type.EmptyTypes) != null)
-					types.Add(type);
-			}
-
-			types.Sort((a, b) => string.CompareOrdinal(a.FullName, b.FullName));
-
-			var sources = new List<IShaderStrippingSource>(types.Count);
-			foreach (var type in types)
-			{
-				try
-				{
-					sources.Add((IShaderStrippingSource)Activator.CreateInstance(type));
-				}
-				catch (Exception exception)
-				{
-					Debug.LogError($"{LogPrefix}Couldn't create {type.FullName}; its shaders are not stripped.\n{exception}");
-				}
-			}
-
-			return sources;
-		}
+			=> SourceFactory.CreateAll<IShaderStrippingSource>("its shaders are not stripped");
 
 		/// <summary>
 		/// The summary line of one shader: totals, mode and users, then one sentence per remark.

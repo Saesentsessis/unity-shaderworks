@@ -15,7 +15,8 @@ Assembly `Saesentsessis.Shaders.Stripping.Editor`, namespace `Saesentsessis.Shad
 
 Strips a package's shader variants in player builds, driven by keyword schemas the package describes. It is a
 framework for package authors: a package implements `IShaderStrippingSource` (its shaders' keyword schemas, its
-settings, and what its features use), and the stripper only ever touches the shaders of those schemas.
+settings, and what its features use), and the stripper only ever touches the shaders of those schemas
+([BatchRendererGroup variants](#batchrenderergroup-variants) are the one exception, if you turn it on).
 
 - **Per platform**: rules are made once per shader compiler platform of the build (Vulkan, OpenGL ES 3, Direct3D,
   Metal…), so a source can keep different variants per graphics API (`StrippingContext.CompilerPlatform`,
@@ -41,6 +42,25 @@ Stripping only affects player and asset bundle builds; the Editor always has eve
 doesn't recognize is kept (it fails open).
 
 Guide and examples: [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md).
+
+### BatchRendererGroup variants
+
+Same assembly as shader variant stripping.
+
+`BatchRendererGroup` draws nothing in a player without its own shader variants (`DOTS_INSTANCING_ON`), and Unity keeps them
+for every shader or for none. With **Project Settings > ShaderWorks > BatchRendererGroup** you choose per shader and build
+target. Packages can ask for their shaders (`IBatchRendererGroupVariantSource`); your own choice always comes first.
+
+- Off by default: builds then do what Unity's setting says.
+- Works with Unity's setting on Keep All too, to drop shaders that are never drawn like that.
+- One log line and a JSON report per build say what was kept and why.
+
+> [!TIP]
+> **Packages you install can ask for BatchRendererGroup variants, and those are kept automatically** once this is on. Every
+> kept variant makes the build larger and stays in memory. Look through the page before you build, and untick the shaders
+> of parts you don't use.
+
+Guide: [BatchRendererGroup Variants](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/BatchRendererGroupVariants.md).
 
 ### GPU buffers
 
@@ -100,6 +120,7 @@ Guide and examples: [Device Filter Lists](https://github.com/Saesentsessis/unity
 | `ShaderKeywordSchema` | One shader's keyword groups and values, with stable ids and former ids for renames. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#2-the-schema) |
 | `ShaderStrippingSettings` | The package's stripping settings: mode, Custom selections per target and graphics API, exclusions, logs and reports. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#custom-mode) |
 | `ShaderStrippingSettingsGui` | Draws the settings on the package's own Project Settings page, with a preview per shader compiler platform and stage. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#6-the-project-settings-page) |
+| `IBatchRendererGroupVariantSource` | How a package asks for the BatchRendererGroup variants of the shaders it draws with. | [BatchRendererGroup Variants](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/BatchRendererGroupVariants.md#for-package-authors) |
 | `GraphicsBufferWriter` | One graphics buffer plus the job writing into its locked region; unlocks only after the job completes. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md) |
 | `GraphicsBufferRing` | A rotation of buffers, one written per frame, so the CPU never writes what the GPU is reading. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-per-frame-data-from-a-job) |
 | `DirtyRange` | The changed elements of a buffer as one interval, for a single `SetData`. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-uploading-changed-elements) |
