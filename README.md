@@ -153,7 +153,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.saesentsessis.unity-shaderworks": "0.2.2"
+    "com.saesentsessis.unity-shaderworks": "0.3.0"
   },
   "scopedRegistries": [
     {
@@ -170,7 +170,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 ### Method 2: Unity package installer
 
 1. Download the latest `.unitypackage` from [GitHub Releases page](https://github.com/Saesentsessis/unity-shaderworks/releases).
-   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.2.2/ShaderWorks-Installer.unitypackage)
+   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.3.0/ShaderWorks-Installer.unitypackage)
 2. Import the downloaded package into your Unity project.
 3. The installer will automatically configure OpenUPM in your `manifest.json` file and install the package dependencies.
 
@@ -186,7 +186,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 You can specify exact release version of this package like this:
 
 ```
-https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.2.2
+https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.3.0
 ```
 
 ## Used by
