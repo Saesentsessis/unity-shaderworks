@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.3.0] - 2027-01-01
+
+### Added
+
+- **Device filter lists** (new runtime assembly `Saesentsessis.Rendering.Devices`, inspector in
+  `Saesentsessis.Rendering.Devices.Editor`): `DeviceFilterList<TRule, TValue>`, an asset of ordered rules that give a
+  device a value or deny it (first match wins), with `Match`, a cached `MatchCurrent`, `IsDeniedHere`, a `Changed`
+  event, `CollectErrors` (rules that can't work as written) and, for variant stripping, `CollectReachable` (the values
+  a set of graphics APIs can reach). Rules (`DeviceRule<TValue>`, `IDeviceRule<TValue>`) hold their conditions by
+  `[SerializeReference]`: `GraphicsApiCondition`, `TextCondition` (case-insensitive wildcard patterns: `*`, `?`,
+  classes of characters and digit or letter ranges, `|`, `\` escapes) and `NumberCondition` (Android API level, shader
+  level, graphics and system memory), plus any `IDeviceCondition` class of your own. `DeviceDescription` (from
+  `SystemInfo`, or built by hand). Deny rules apply in players only; Apply Deny In Editor previews them, kept in the
+  project's user settings, never in the asset.
+- **BatchRendererGroup variants per shader:** Unity keeps the variants `BatchRendererGroup` draws with
+  (`DOTS_INSTANCING_ON`) for every shader of a player or for none. The new page Project Settings > ShaderWorks >
+  BatchRendererGroup keeps them for the shaders you tick, per build target, and strips the others. Packages ask for their
+  shaders with `IBatchRendererGroupVariantSource`: those are kept unless you untick them or Unity's setting is Strip All.
+  Off by default; while it is off, a build only warns if a package asks for variants that Unity strips. Unity's setting
+  is switched for the time of the build only and not changed on disk. One log line and a report
+  (`Logs/ShaderStripping/batch-renderer-group.json`) per build. Asset bundles still get what Unity's setting says.
+- Documentation: guides for device filter lists and BatchRendererGroup variants.
+
 ## [0.2.2] - 2026-12-31
 
 ### Fixed

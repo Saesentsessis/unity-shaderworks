@@ -16,10 +16,12 @@ namespace Saesentsessis.Shaders.Stripping
 	/// </remarks>
 	internal static class StrippingKey
 	{
-		public static string Of(IReadOnlyList<IShaderStrippingSource> sources)
+		/// <param name="batchRendererGroupVariants">What decides about them (<see cref="BatchRendererGroupVariantKey"/>).</param>
+		public static string Of(IReadOnlyList<IShaderStrippingSource> sources, string batchRendererGroupVariants = "")
 		{
 			var text = new StringBuilder();
 			AppendVersion(text, typeof(StrippingKey));
+			text.Append(batchRendererGroupVariants);
 			foreach (var source in sources)
 			{
 				try

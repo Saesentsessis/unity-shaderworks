@@ -10,16 +10,19 @@
         "Shaders",
         "Shader Variants",
         "Shader Stripping",
+        "BatchRendererGroup",
         "Build",
         "Editor",
         "GPU",
         "Graphics Buffers",
-        "Rendering"
+        "Rendering",
+        "Device Filter",
+        "GPU Compatibility"
     ],
-    "version": "0.2.2",
+    "version": "0.3.0",
     "unity": "2022.3",
     "unityRelease": "20f1",
-    "description": "Shader and GPU tools for Unity. Shader variant stripping driven by keyword schemas, per graphics API: Automatic and Custom modes with per-target overrides, excluded combinations, a variant count preview and build reports. Runtime helpers for job-filled graphics buffers, buffer rings, constant buffer windows and device capabilities.",
+    "description": "Shader and GPU tools for Unity. Shader variant stripping driven by keyword schemas, per graphics API: Automatic and Custom modes with per-target overrides, excluded combinations, a variant count preview and build reports; BatchRendererGroup variants kept per shader. Runtime helpers for job-filled graphics buffers, buffer rings, constant buffer windows and device capabilities, and device filter lists: per-device rules that pick a value or turn an effect off, by graphics API, GPU, driver, model, Android version or memory.",
     "dependencies": {
         "com.unity.burst": "1.8.25",
         "com.unity.collections": "2.6.2",

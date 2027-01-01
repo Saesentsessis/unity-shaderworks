@@ -40,7 +40,7 @@ namespace Saesentsessis.Shaders.Stripping
 
 			try
 			{
-				var key = StrippingKey.Of(StrippingSession.CreateSources());
+				var key = StrippingKey.Of(StrippingSession.CreateSources(), BatchRendererGroupVariantBuild.CurrentKey);
 				if (PlayerDataCache.Project.DiscardOthers(key) > 0)
 					Debug.Log(LogPrefix + "The stripping settings changed since the last build: Unity packs the player's data again.");
 

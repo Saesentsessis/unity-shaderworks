@@ -85,12 +85,11 @@ jobs:
           path: |
             ${{ inputs.projectPath }}/Library
             ~/.cache/unity3d
-          # Content-based key: cache entries are immutable, so a fixed key would
-          # never be refreshed. restore-keys falls back to the newest prior cache
-          # for this config so Unity only reimports what changed.
+          # Content-based key, and no restore-keys on purpose: started from an older commit's Library, the
+          # 2022.3 Editor sometimes crashes when it enters play mode ("Unable to find type
+          # [UnityEngine.CoreModule.dll]...", then signal 11): 3 of 10 such jobs, 0 of 32 with an exactly
+          # matching cache or none (CI logs, 2027-01-01).
           key: Library-${{ inputs.unityVersion }}-${{ inputs.testMode }}-${{ matrix.platform }}-${{ hashFiles(format('{0}/Assets/**', inputs.projectPath), format('{0}/Packages/**', inputs.projectPath), format('{0}/ProjectSettings/**', inputs.projectPath), 'unity-shaderworks/Assets/root/**') }}
-          restore-keys: |
-            Library-${{ inputs.unityVersion }}-${{ inputs.testMode }}-${{ matrix.platform }}-
 
       - name: Generate custom image name
         id: custom_image
@@ -134,6 +133,10 @@ jobs:
           TEST_MODE: ${{ inputs.testMode }}
           PROJECT_PATH: ${{ inputs.projectPath }}
         run: |
+          # Temp: a killed Editor leaves its lock file behind, and the next Editor would refuse the project.
+          # Library: the crash may come from it or have damaged it, so the retry imports everything again.
+          clean_project() { sudo rm -rf "$PROJECT_PATH/Temp" "$PROJECT_PATH/Library"; }
+
           results="$ARTIFACTS_PATH/$TEST_MODE-results.xml"
           log="$ARTIFACTS_PATH/$TEST_MODE.log"
           failed=""
@@ -148,8 +151,7 @@ jobs:
             echo "::warning::Unity crashed (failed: ${failed:-no results}): retrying once."
             grep -n -m5 'Caught fatal signal\|error CS[0-9]' "$log" || true
             echo "retry=true" >> "$GITHUB_OUTPUT"
-            # A killed Editor leaves its lock file behind, and the next Editor would refuse the project.
-            sudo rm -rf "$PROJECT_PATH/Temp"
+            clean_project
           elif [ -f "$log" ] && grep -q 'error CS[0-9]' "$log"; then
             echo "Compile errors in the Unity log: no retry."
             echo "retry=false" >> "$GITHUB_OUTPUT"
@@ -157,8 +159,7 @@ jobs:
             echo "::warning::Unity failed without failed tests (failed: ${failed:-no results}; crash or kill?): retrying once."
             if [ -f "$log" ]; then grep -n -i -m5 'signal\|crash' "$log" || true; fi
             echo "retry=true" >> "$GITHUB_OUTPUT"
-            # A killed Editor leaves its lock file behind, and the next Editor would refuse the project.
-            sudo rm -rf "$PROJECT_PATH/Temp"
+            clean_project
           fi
 
       - uses: game-ci/unity-test-runner@v4.3.2

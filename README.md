@@ -4,8 +4,8 @@
 [![Releases](https://img.shields.io/github/release/Saesentsessis/unity-shaderworks.svg)](https://github.com/Saesentsessis/unity-shaderworks/releases)
 [![License](https://img.shields.io/github/license/Saesentsessis/unity-shaderworks?label=License&labelColor=333A41)](https://github.com/Saesentsessis/unity-shaderworks/blob/main/LICENSE)
 
-Shader and GPU tools for Unity: editor tooling such as shader variant stripping, and runtime helpers for GPU buffers
-and device capabilities. Each tool is its own assembly, so a package takes only what it uses.
+Shader and GPU tools for Unity: editor tooling such as shader variant stripping, and runtime helpers for GPU buffers,
+device capabilities and per-device rules. Each tool is its own assembly, so a package takes only what it uses.
 
 ## Tools
 
@@ -15,7 +15,8 @@ Assembly `Saesentsessis.Shaders.Stripping.Editor`, namespace `Saesentsessis.Shad
 
 Strips a package's shader variants in player builds, driven by keyword schemas the package describes. It is a
 framework for package authors: a package implements `IShaderStrippingSource` (its shaders' keyword schemas, its
-settings, and what its features use), and the stripper only ever touches the shaders of those schemas.
+settings, and what its features use), and the stripper only ever touches the shaders of those schemas
+([BatchRendererGroup variants](#batchrenderergroup-variants) are the one exception, if you turn it on).
 
 - **Per platform**: rules are made once per shader compiler platform of the build (Vulkan, OpenGL ES 3, Direct3D,
   Metal…), so a source can keep different variants per graphics API (`StrippingContext.CompilerPlatform`,
@@ -41,6 +42,25 @@ Stripping only affects player and asset bundle builds; the Editor always has eve
 doesn't recognize is kept (it fails open).
 
 Guide and examples: [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md).
+
+### BatchRendererGroup variants
+
+Same assembly as shader variant stripping.
+
+`BatchRendererGroup` draws nothing in a player without its own shader variants (`DOTS_INSTANCING_ON`), and Unity keeps them
+for every shader or for none. With **Project Settings > ShaderWorks > BatchRendererGroup** you choose per shader and build
+target. Packages can ask for their shaders (`IBatchRendererGroupVariantSource`); your own choice always comes first.
+
+- Off by default: builds then do what Unity's setting says.
+- Works with Unity's setting on Keep All too, to drop shaders that are never drawn like that.
+- One log line and a JSON report per build say what was kept and why.
+
+> [!TIP]
+> **Packages you install can ask for BatchRendererGroup variants, and those are kept automatically** once this is on. Every
+> kept variant makes the build larger and stays in memory. Look through the page before you build, and untick the shaders
+> of parts you don't use.
+
+Guide: [BatchRendererGroup Variants](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/BatchRendererGroupVariants.md).
 
 ### GPU buffers
 
@@ -76,6 +96,22 @@ Assembly `Saesentsessis.Rendering.Capabilities`, namespace `Saesentsessis.Render
 
 Guide and examples: [GPU Capabilities](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuCapabilities.md).
 
+### Device filter lists
+
+Assemblies `Saesentsessis.Rendering.Devices` (runtime) and `Saesentsessis.Rendering.Devices.Editor`, namespace
+`Saesentsessis.Rendering.Devices`.
+
+- `DeviceFilterList<TRule, TValue>`: an asset of ordered rules that pick a value per device or deny it, in the spirit
+  of Unity's Vulkan device filter lists. The first rule whose conditions all hold decides; exceptions go above the
+  rule they except.
+- Conditions on the graphics API, the GPU vendor, name and driver version, the device model (case-insensitive
+  wildcard patterns: `Adreno (TM) 6[0-9][0-9]`), the Android API level, shader level and memory. Your own
+  `IDeviceCondition` classes appear in the inspector's Add Condition menu.
+- Deny rules apply in players only, with a per-machine toggle to preview them in the Editor.
+- `CollectReachable`: the values a build's graphics APIs can reach, so variant stripping keeps exactly those.
+
+Guide and examples: [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md).
+
 ## Key Types
 
 | Type | Description | Documentation |
@@ -84,11 +120,16 @@ Guide and examples: [GPU Capabilities](https://github.com/Saesentsessis/unity-sh
 | `ShaderKeywordSchema` | One shader's keyword groups and values, with stable ids and former ids for renames. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#2-the-schema) |
 | `ShaderStrippingSettings` | The package's stripping settings: mode, Custom selections per target and graphics API, exclusions, logs and reports. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#custom-mode) |
 | `ShaderStrippingSettingsGui` | Draws the settings on the package's own Project Settings page, with a preview per shader compiler platform and stage. | [Shader Variant Stripping](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/ShaderVariantStripping.md#6-the-project-settings-page) |
+| `IBatchRendererGroupVariantSource` | How a package asks for the BatchRendererGroup variants of the shaders it draws with. | [BatchRendererGroup Variants](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/BatchRendererGroupVariants.md#for-package-authors) |
 | `GraphicsBufferWriter` | One graphics buffer plus the job writing into its locked region; unlocks only after the job completes. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md) |
 | `GraphicsBufferRing` | A rotation of buffers, one written per frame, so the CPU never writes what the GPU is reading. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-per-frame-data-from-a-job) |
 | `DirtyRange` | The changed elements of a buffer as one interval, for a single `SetData`. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-uploading-changed-elements) |
 | `ConstantBufferWindowLayout` | Draws from a constant buffer larger than one binding, in aligned, fully backed windows. | [GPU Buffers](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuBuffers.md#example-constant-buffer-windows) |
 | `GpuCapabilities` | What a device can do with per-instance data: instancing, structured buffers in vertex shaders, constant buffer windows. | [GPU Capabilities](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/GpuCapabilities.md) |
+| `DeviceFilterList<TRule, TValue>` | Ordered device rules: the first match gives the device a value or denies it; `CollectReachable` for stripping. | [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md) |
+| `DeviceRule<TValue>` | A rule: a name, Use Value or Deny, and conditions held by `[SerializeReference]`. | [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md#example-rules-from-code-and-tests) |
+| `IDeviceCondition` | One test on a device; built in: `GraphicsApiCondition`, `TextCondition` (wildcards), `NumberCondition`. | [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md#overview) |
+| `DeviceDescription` | A device's graphics API, GPU and model strings and numbers, from `SystemInfo` or built by hand. | [Device Filter Lists](https://github.com/Saesentsessis/unity-shaderworks/blob/main/unity-shaderworks/Assets/root/Documentation~/DeviceFilterLists.md#devicedescription) |
 
 ## Requirements
 
@@ -112,7 +153,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.saesentsessis.unity-shaderworks": "0.2.2"
+    "com.saesentsessis.unity-shaderworks": "0.3.0"
   },
   "scopedRegistries": [
     {
@@ -129,7 +170,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 ### Method 2: Unity package installer
 
 1. Download the latest `.unitypackage` from [GitHub Releases page](https://github.com/Saesentsessis/unity-shaderworks/releases).
-   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.2.2/ShaderWorks-Installer.unitypackage)
+   - _Direct Link:_ [ShaderWorks-Installer.unitypackage](https://github.com/Saesentsessis/unity-shaderworks/releases/download/0.3.0/ShaderWorks-Installer.unitypackage)
 2. Import the downloaded package into your Unity project.
 3. The installer will automatically configure OpenUPM in your `manifest.json` file and install the package dependencies.
 
@@ -145,7 +186,7 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 You can specify exact release version of this package like this:
 
 ```
-https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.2.2
+https://github.com/Saesentsessis/unity-shaderworks.git?path=unity-shaderworks/Assets/root#0.3.0
 ```
 
 ## Used by
